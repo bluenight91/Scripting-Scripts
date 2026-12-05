@@ -24,6 +24,7 @@ import {
   getModules,
   getOutboundGlobal,
   getOutboundMode,
+  getProfileSections,
   getRules,
   isUnsupportedApiError,
   parseProfileSections,
@@ -41,6 +42,7 @@ import {
   type ModulesResponse,
   type ProfileLine,
   type ProfileSection,
+  type ProfileSectionDescriptor,
 } from "../lib/surgeApi"
 import { displayHostPort, displayPrimaryAddrs, parsePrimaryAddresses } from "../lib/metrics"
 import { ChangelogView } from "../components/ReleaseNotesSheet"
@@ -51,8 +53,9 @@ import { ExternalResourcesView } from "./ExternalResourcesView"
 import { DiagnosticSettingsView } from "./DiagnosticSettingsView"
 import { ModuleDetailView } from "./ModuleDetailView"
 import { CaptureFiltersView } from "./CaptureFiltersView"
+import { ProfileSectionEditor } from "./ProfileSectionEditor"
 import { ConnectionPill } from "../components/ConnectionStatus"
-import { IconBadge, LIST_STYLE, ListRow, Tag } from "../components/Kit"
+import { IconBadge, InfoRow, LIST_STYLE, ListRow, Tag } from "../components/Kit"
 import type { Tone } from "../lib/ui"
 
 const ENGINE_FEATURE_LABELS: Record<FeatureKey, string> = {
@@ -622,14 +625,34 @@ function ProfileLineRow({ line }: { line: ProfileLine }) {
 function ProfileSectionView({
   section,
   initialQuery = "",
+  descriptor,
+  onChanged,
 }: {
   section: ProfileSection
   initialQuery?: string
+  descriptor?: ProfileSectionDescriptor
+  onChanged: () => void
 }) {
   const [query, setQuery] = useState(initialQuery)
+  const [confirmEdit, setConfirmEdit] = useState(false)
+  const [authorized, setAuthorized] = useState(false)
   const q = query.trim().toLowerCase()
   const shown = q ? section.lines.filter((line) => profileLineMatches(line, q)) : section.lines
   const title = section.name || "未命名"
+
+  if (authorized && descriptor) {
+    return (
+      <ProfileSectionEditor
+        name={descriptor.name}
+        reason={descriptor.reason}
+        onSaved={() => {
+          setAuthorized(false)
+          onChanged()
+        }}
+        onCancel={() => setAuthorized(false)}
+      />
+    )
+  }
 
   return (
     <List
@@ -641,7 +664,30 @@ function ProfileSectionView({
         prompt: "键 / 值",
         placement: "navigationBarDrawer",
       }}
+      confirmationDialog={{
+        isPresented: confirmEdit,
+        onChanged: setConfirmEdit,
+        title: "读取并编辑原始分段？",
+        message: <Text>原始内容可能包含密码和令牌。保存会替换整个分段，并使用 revision 防止覆盖其他修改。</Text>,
+        actions: <Button title="继续" action={() => {
+          setConfirmEdit(false)
+          setAuthorized(true)
+        }} />,
+      }}
     >
+      {descriptor ? (
+        <Section header={<Text>来源</Text>}>
+          <InfoRow label="文件" value={descriptor.file} mono />
+          <InfoRow label="可编辑" value={descriptor.editable ? "是" : "否"} />
+          <InfoRow label="revision" value={descriptor.revision} mono />
+          {descriptor.reason ? <InfoRow label="只读原因" value={descriptor.reason} /> : null}
+        </Section>
+      ) : null}
+      {descriptor?.editable ? (
+        <Section footer={<Text font={12}>只有继续后才会读取原始分段；当前页面仍保持脱敏浏览。</Text>}>
+          <Button title="编辑原始分段" systemImage="square.and.pencil" action={() => setConfirmEdit(true)} />
+        </Section>
+      ) : null}
       <Section header={<Text>{q ? `${shown.length} / ${section.lines.length} 行` : `${section.lines.length} 行`}</Text>}>
         {shown.length === 0 ? (
           <Text foregroundStyle="secondaryLabel">无匹配行</Text>
@@ -656,20 +702,45 @@ function ProfileSectionView({
 function ProfileView() {
   const config = useStoreSelector((s) => s.config)
   const [profile, setProfile] = useState<string | null>(null)
+  const [descriptors, setDescriptors] = useState<ProfileSectionDescriptor[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [sensitive, setSensitive] = useState(false)
   const [query, setQuery] = useState("")
 
+  async function loadProfile() {
+    try {
+      const r = await getCurrentProfile(config, sensitive)
+      setProfile(typeof r === "string" ? r : r.profile ?? "")
+      setError(null)
+    } catch (e) {
+      setError(String(e))
+    }
+  }
+
+  async function loadDescriptors() {
+    try {
+      setDescriptors(await getProfileSections(config))
+    } catch (e) {
+      if (isUnsupportedApiError(e)) setDescriptors([])
+      else setError(String(e))
+    }
+  }
+
+  function reload() {
+    void loadProfile()
+    void loadDescriptors()
+  }
+
   useEffect(() => {
     setProfile(null)
-    getCurrentProfile(config, sensitive)
-      .then((r) => setProfile(typeof r === "string" ? r : r.profile ?? ""))
-      .catch((e) => setError(String(e)))
+    setDescriptors(null)
+    reload()
   }, [config, sensitive])
 
   const sections = profile ? parseProfileSections(profile) : []
   const q = query.trim().toLowerCase()
   const shown = q ? sections.filter((sec) => profileSectionMatches(sec, q)) : sections
+  const descriptorFor = (section: ProfileSection) => descriptors?.find((item) => item.name === section.name)
 
   return (
     <List
@@ -683,7 +754,7 @@ function ProfileView() {
         placement: "navigationBarDrawer",
       }}
     >
-      <Section footer={<Text font={13}>显示敏感字段会再次向 Surge 拉取配置（含密码）。点按分段进入详情，避免一次画出整份配置。</Text>}>
+      <Section footer={<Text font={13}>显示敏感字段会再次向 Surge 拉取配置（含密码）。原始分段编辑需在详情中再次确认，保存使用 revision 防止并发覆盖。</Text>}>
         <Toggle title="显示敏感字段" value={sensitive} onChanged={setSensitive} />
       </Section>
       {error ? (
@@ -703,15 +774,25 @@ function ProfileView() {
           {shown.length === 0 ? (
             <Text foregroundStyle="secondaryLabel">无匹配分段</Text>
           ) : (
-            shown.map((sec, si) => (
-              <NavigationLink key={`${sec.name}-${si}`} destination={<ProfileSectionView section={sec} initialQuery={q} />}>
-                <HStack>
-                  <Text frame={{ maxWidth: "infinity", alignment: "leading" }}>{sec.name || "未命名"}</Text>
-                  <Spacer />
-                  <Text font={13} foregroundStyle="secondaryLabel">{`${sec.lines.length} 行`}</Text>
-                </HStack>
-              </NavigationLink>
-            ))
+            shown.map((sec, si) => {
+              const descriptor = descriptorFor(sec)
+              return (
+                <NavigationLink
+                  key={`${sec.name}-${si}`}
+                  destination={<ProfileSectionView section={sec} initialQuery={q} descriptor={descriptor} onChanged={reload} />}
+                >
+                  <HStack>
+                    <VStack alignment="leading" spacing={3} frame={{ maxWidth: "infinity", alignment: "leading" }}>
+                      <Text>{sec.name || "未命名"}</Text>
+                      {descriptor?.file ? <Text font={11} foregroundStyle="tertiaryLabel" lineLimit={1}>{descriptor.file}</Text> : null}
+                    </VStack>
+                    <Spacer />
+                    {descriptor && !descriptor.editable ? <Tag text="只读" tone="gray" /> : null}
+                    <Text font={13} foregroundStyle="secondaryLabel">{`${descriptor?.lineCount ?? sec.lines.length} 行`}</Text>
+                  </HStack>
+                </NavigationLink>
+              )
+            })
           )}
         </Section>
       )}

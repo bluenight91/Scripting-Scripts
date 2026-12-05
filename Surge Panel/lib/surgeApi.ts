@@ -548,6 +548,69 @@ export const updateDiagnosticSettings = (c: SurgeConfig, patch: Partial<Diagnost
 export const getCurrentProfile = (c: SurgeConfig, sensitive = false) =>
   get<{ profile?: string } | string>(c, `/v1/profiles/current?sensitive=${sensitive ? 1 : 0}`)
 
+export type ProfileSectionDescriptor = {
+  name: string
+  file?: string
+  editable: boolean
+  reason?: string
+  revision: string
+  lineCount?: number
+}
+
+export type ProfileSectionContent = {
+  content: string
+  revision: string
+  file?: string
+  editable: boolean
+  exists: boolean
+}
+
+type RawProfileSectionDescriptor = Omit<ProfileSectionDescriptor, "lineCount"> & {
+  lineCount?: number
+  lines?: number
+}
+
+export async function getProfileSections(c: SurgeConfig): Promise<ProfileSectionDescriptor[]> {
+  const r = await get<{ sections?: RawProfileSectionDescriptor[] }>(c, "/v1/profiles/sections")
+  return (r.sections ?? []).map((item) => {
+    const lineCount = item.lineCount ?? item.lines
+    return {
+      name: item.name,
+      ...(item.file !== undefined ? { file: item.file } : {}),
+      editable: item.editable === true,
+      ...(item.reason !== undefined ? { reason: item.reason } : {}),
+      revision: String(item.revision ?? ""),
+      ...(lineCount !== undefined ? { lineCount } : {}),
+    }
+  })
+}
+
+export async function getProfileSection(c: SurgeConfig, name: string): Promise<ProfileSectionContent> {
+  const r = await get<{
+    content: string
+    revision: string
+    file?: string
+    editable: boolean
+    exists: boolean
+  }>(c, `/v1/profiles/section?name=${encodeURIComponent(name)}`)
+  return {
+    content: r.content,
+    revision: String(r.revision ?? ""),
+    ...(r.file !== undefined ? { file: r.file } : {}),
+    editable: r.editable === true,
+    exists: r.exists !== false,
+  }
+}
+
+export const replaceProfileSection = (
+  c: SurgeConfig,
+  { name, content, revision }: { name: string; content: string; revision: string }
+) => post<{ changed: boolean; revision: string; file?: string }>(c, "/v1/profiles/section", {
+  name,
+  content,
+  revision,
+})
+
 export type ProfileLine =
   | { kind: "kv"; key: string; value: string }
   | { kind: "text"; text: string }
@@ -597,7 +660,7 @@ export function formatProfileValue(value: string): string {
   return parts.join(",\n")
 }
 
-// [Proxy Group] 顺序要拉整份配置才能解析，代价高且只在配置重载时才会变。
+// [Proxy Group] 顺序优先只读分段，旧版回退到脱敏整份配置。
 // 缓存到内存：面板内重载配置会失效；Surge 侧改配置后可下拉刷新强制重取。
 let proxyGroupOrderCache: { key: string; order: string[] } | null = null
 
@@ -612,6 +675,14 @@ export function invalidateProfileCache() {
 export async function getProxyGroupOrder(c: SurgeConfig, force = false): Promise<string[]> {
   const key = configCacheKey(c)
   if (!force && proxyGroupOrderCache?.key === key) return proxyGroupOrderCache.order
+  try {
+    const section = await getProfileSection(c, "Proxy Group")
+    const order = parseProxyGroupOrder(`[Proxy Group]\n${section.content}`)
+    proxyGroupOrderCache = { key, order }
+    return order
+  } catch (e) {
+    if (!isUnsupportedApiError(e)) throw e
+  }
   const raw = await getCurrentProfile(c)
   const profile = typeof raw === "string" ? raw : (raw.profile ?? "")
   const order = parseProxyGroupOrder(profile)
