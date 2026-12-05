@@ -50,6 +50,7 @@ import { InstancesView } from "./InstancesView"
 import { ExternalResourcesView } from "./ExternalResourcesView"
 import { DiagnosticSettingsView } from "./DiagnosticSettingsView"
 import { ModuleDetailView } from "./ModuleDetailView"
+import { CaptureFiltersView } from "./CaptureFiltersView"
 import { ConnectionPill } from "../components/ConnectionStatus"
 import { IconBadge, LIST_STYLE, ListRow, Tag } from "../components/Kit"
 import type { Tone } from "../lib/ui"
@@ -96,7 +97,8 @@ export function SettingsView() {
   const [engineError, setEngineError] = useState<string | null>(null)
 
   // 确认弹窗
-  const [confirm, setConfirm] = useState<null | "reload" | "stop" | "clearHistory">(null)
+  const [confirm, setConfirm] = useState<null | "reload" | "stop" | "clearHistory" | "capture">(null)
+  const [capturePending, setCapturePending] = useState<boolean | null>(null)
   const [actionMsg, setActionMsg] = useState<string | null>(null)
   const [logLevel, setLogLevel] = useState("notify")
   const [diagnostics, setDiagnostics] = useState<DiagnosticSettings | null>(null)
@@ -216,6 +218,11 @@ export function SettingsView() {
   }
 
   async function toggleFeature(k: FeatureKey, v: boolean) {
+    if (k === "capture") {
+      setCapturePending(v)
+      setConfirm("capture")
+      return
+    }
     setFeatures((f) => (f ? { ...f, [k]: v } : f))
     try {
       await setFeature(config, k, v)
@@ -238,9 +245,16 @@ export function SettingsView() {
       } else if (what === "clearHistory") {
         clearHistory()
         setActionMsg("采样历史已清空")
+      } else if (what === "capture" && capturePending !== null) {
+        const enabled = capturePending
+        await setFeature(config, "capture", enabled)
+        setFeatures((f) => (f ? { ...f, capture: enabled } : f))
+        setActionMsg(enabled ? "HTTP 捕获已开启" : "HTTP 捕获已关闭")
       }
     } catch (e) {
       setActionMsg(`操作失败：${e}`)
+    } finally {
+      setCapturePending(null)
     }
   }
 
@@ -255,21 +269,28 @@ export function SettingsView() {
       confirmationDialog={{
         isPresented: confirm !== null,
         onChanged: (v: boolean) => {
-          if (!v) setConfirm(null)
+          if (!v) {
+            setConfirm(null)
+            setCapturePending(null)
+          }
         },
         title:
           confirm === "reload"
             ? "重新加载配置？"
             : confirm === "stop"
               ? "停止 Surge 引擎？"
-              : "清空采样历史？",
+              : confirm === "capture"
+                ? capturePending ? "开启 HTTP 捕获？" : "关闭 HTTP 捕获？"
+                : "清空采样历史？",
         message:
-          confirm === "stop" ? (
+          confirm === "capture" ? (
+            <Text>开启或关闭都会断开现有连接。捕获会拖慢请求；HTTPS 正文依赖 CA 与解密，证书固定的 App 可能无法联网。</Text>
+          ) : confirm === "stop" ? (
             <Text>停止后需在 Surge 应用中手动重新启动引擎</Text>
           ) : undefined,
         actions: (
           <Button
-            title={confirm === "stop" ? "停止引擎" : "确认"}
+            title={confirm === "capture" ? capturePending ? "开启捕获" : "关闭捕获" : confirm === "stop" ? "停止引擎" : "确认"}
             role="destructive"
             action={runConfirmed}
           />
@@ -356,6 +377,11 @@ export function SettingsView() {
               <ListRow icon={FEATURE_ICONS[k].icon} tone={FEATURE_ICONS[k].tone} title={ENGINE_FEATURE_LABELS[k]} />
             </Toggle>
           ))
+        )}
+        {setup ? null : (
+          <NavigationLink destination={<CaptureFiltersView />}>
+            <ListRow icon="line.3.horizontal.decrease.circle" tone="red" title="捕获筛选" subtitle="内存请求与磁盘捕获会话" />
+          </NavigationLink>
         )}
         {setup ? null : (
           <NavigationLink destination={<ModulesView />}>

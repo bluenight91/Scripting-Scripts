@@ -671,6 +671,36 @@ export const getFeature = (c: SurgeConfig, f: FeatureKey) =>
 export const setFeature = (c: SurgeConfig, f: FeatureKey, enabled: boolean) =>
   post<void>(c, `/v1/features/${f}`, { enabled })
 
+export type CaptureScope = "in-memory" | "on-disk"
+export type CaptureFilterType = "off" | "with-keywords" | "without-keywords" | "pattern"
+
+export type CaptureFilter = {
+  httpOnly: boolean
+  hideCrashReporterRequests: boolean
+  hideAppleRequests: boolean
+  hideUDP: boolean
+  type: CaptureFilterType
+  keywords: string[]
+  disabledKeywords: string[]
+}
+
+export type CaptureFiltersResponse = {
+  active: CaptureScope
+  filters: Record<CaptureScope, CaptureFilter>
+}
+
+export type CaptureFilterUpdateResponse = {
+  scope: CaptureScope
+  active: boolean
+  filter: CaptureFilter
+}
+
+export const getCaptureFilters = (c: SurgeConfig) =>
+  get<CaptureFiltersResponse>(c, "/v1/capture/filters")
+
+export const updateCaptureFilter = (c: SurgeConfig, scope: CaptureScope, patch: Partial<CaptureFilter>) =>
+  post<CaptureFilterUpdateResponse>(c, "/v1/capture/filters", { scope, ...patch })
+
 export type SurgeModuleMeta = {
   name: string
   enabled: boolean

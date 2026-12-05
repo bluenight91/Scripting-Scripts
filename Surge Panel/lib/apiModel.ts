@@ -53,6 +53,21 @@ export function isUnknownPathBody(body?: string): boolean {
   return /^\s*unknown\s+path\s*$/i.test(text)
 }
 
+export function keywordsToLines(items: string[]): string {
+  return items.join("\n")
+}
+
+export function linesToKeywords(text: string): string[] {
+  return text.split(/\r?\n/).map((item) => item.trim()).filter((item) => item.length > 0)
+}
+
+export function captureKeywordError(keywords: string[], disabledKeywords: string[]): string | null {
+  const allowed = new Set(keywords)
+  return disabledKeywords.some((item) => !allowed.has(item))
+    ? "停用项必须同时存在于匹配项列表中"
+    : null
+}
+
 export function parseLogFileSizeLimit(text: string): number | null {
   const value = text.trim()
   if (!/^(?:0|[1-9]\d*)$/.test(value)) return null
