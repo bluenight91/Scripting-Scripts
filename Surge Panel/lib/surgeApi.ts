@@ -1,6 +1,7 @@
 // Surge HTTP API 封装（端点文档：https://manual.nssurge.com/others/http-api.html）
 import { fetch } from "scripting"
 import { hostForUrl } from "./connection"
+import { isUnknownPathBody } from "./apiModel"
 import {
   buildPolicyLatencyScript,
   chunk,
@@ -62,6 +63,11 @@ export function surgeApiErrorKind(error: unknown): SurgeApiErrorKind {
 
 export function surgeApiErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+export function isUnsupportedApiError(error: unknown): boolean {
+  if (!(error instanceof SurgeApiError)) return false
+  return error.kind === "unsupported" || (error.status === 400 && isUnknownPathBody(error.body))
 }
 
 /** Scripting 的此选项只允许明文 HTTP，不会跳过 HTTPS 证书校验。 */
@@ -143,6 +149,9 @@ async function request<T>(
   if (!res.ok) {
     const body = await res.text().then((t: string) => t.trim().slice(0, 300)).catch(() => "")
     if (res.status === 400) {
+      if (isUnknownPathBody(body)) {
+        throw new SurgeApiError("unsupported", "当前 Surge 不支持此端点（unknown path）", 400, body)
+      }
       const detail = badRequestDetail(body)
       if (detail) throw new SurgeApiError("http", detail, 400, body)
     }

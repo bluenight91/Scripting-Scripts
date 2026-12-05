@@ -15,11 +15,13 @@ export function UnsupportedApiNotice({
   feature,
   endpoint,
   error,
+  minVersion,
   onRetry,
 }: {
   feature: string
   endpoint: string
   error: unknown
+  minVersion?: string
   onRetry?: () => void
 }) {
   const config = useStoreSelector((s) => s.config)
@@ -35,9 +37,10 @@ export function UnsupportedApiNotice({
   const status = error instanceof SurgeApiError ? error.status : undefined
   const body = error instanceof SurgeApiError ? error.body : undefined
   const unknownPath = /unknown path/i.test(body ?? "")
+  const versionHint = minVersion ? `官方文档标注的最低版本为 ${minVersion}。` : ""
   const hint = unknownPath
-    ? "Surge 明确回复 unknown path：正在运行的这个构建还没有该接口，重启引擎也不会改变结果。Surge Mac 6.10 已提供；iOS 需等后续 TestFlight 构建。面板会在接口出现后自动可用，期间可切到 Mac 实例使用。"
-    : "面板不比较版本号，只看 Surge 是否提供该接口。若 Surge 刚更新，请在 Surge 中断开再重新连接以重启引擎，然后重试；也请确认当前实例连的就是这台已更新的设备。"
+    ? `Surge 明确回复 unknown path：正在运行的这个构建还没有该接口，重启引擎也不会改变结果。${versionHint}面板会在接口出现后自动可用。`
+    : `面板不比较版本号，只看 Surge 是否提供该接口。${versionHint}若 Surge 刚更新，请在 Surge 中断开再重新连接以重启引擎，然后重试；也请确认当前实例连的就是这台已更新的设备。`
 
   return (
     <>
