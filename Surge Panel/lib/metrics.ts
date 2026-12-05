@@ -550,8 +550,8 @@ function toExternalPolicy(raw: unknown, groupHint?: string): ExternalPolicy | nu
 }
 
 /**
- * GET /v1/policies?include_external=true 的 external-policies（字段名尚无文档，宽松解析）。
- * 字段缺失（旧版 Surge 忽略该参数）返回 null；兼容数组与「组名 → 数组」两种形状。
+ * GET /v1/policies?include_external=true 的 external-policies（iOS 6.0+ / Mac 6.11+）。
+ * 字段缺失（旧版 Surge 忽略该参数）返回 null；保留宽松解析以兼容早期 TestFlight 形状。
  */
 export function parseExternalPolicies(body: unknown): ExternalPolicy[] | null {
   if (!body || typeof body !== "object") return null

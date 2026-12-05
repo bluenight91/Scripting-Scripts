@@ -369,7 +369,7 @@ export function SettingsView() {
         )}
       </Section>
 
-      <Section header={<Text>功能</Text>} footer={<Text font={13}>开关立即写入当前实例。模块页支持搜索；外部资源使用 Surge 5.23（TestFlight 5.102）新增的接口。</Text>}>
+      <Section header={<Text>功能</Text>} footer={<Text font={13}>开关立即写入当前实例；捕获会先确认。模块、外部资源与新端点按实际响应启用，旧版保留回退。</Text>}>
         {features === null ? (
           <Text font={14} foregroundStyle="secondaryLabel">
             {setup ? "连接实例后可切换功能" : engineError ? "功能开关不可用" : "加载功能开关…"}

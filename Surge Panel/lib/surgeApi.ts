@@ -1,4 +1,4 @@
-// Surge HTTP API 封装（端点文档：https://manual.nssurge.com/others/http-api.html）
+// Surge HTTP API 封装（端点文档：https://manual.nssurge.com/tools/http-api.html）
 import { fetch } from "scripting"
 import { hostForUrl } from "./connection"
 import { isUnknownPathBody, type SpeedSnapshot } from "./apiModel"
@@ -312,7 +312,7 @@ export async function clearAvoidedPolicies(c: SurgeConfig): Promise<string[]> {
 }
 
 /**
- * include_external=true（Surge TestFlight 新增）：额外返回 policy-path 外部策略组里的节点。
+ * include_external=true（iOS 6.0+ / Mac 6.11+）：额外返回 policy-path 外部策略组里的节点。
  * 旧版本忽略该参数，external 为 null，调用方按「不支持」处理即可。
  */
 export async function getPoliciesWithExternal(
