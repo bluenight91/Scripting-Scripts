@@ -11,11 +11,10 @@ import {
   type Color,
 } from "scripting"
 import { GradientBar } from "../components/GradientBar"
-import { Card, EmptyState, IconBadge, MetricTile, PAGE_BG, SectionHeader } from "../components/Kit"
-import { ActivityChips } from "../components/SegmentChips"
+import { Card, EmptyState, IconBadge, MetricTile, SectionHeader } from "../components/Kit"
 import { refreshNow, useStore } from "../lib/store"
 import { formatBytes, formatSpeed, formatSpeedParts, ifaceDisplayName, isDirectPolicy } from "../lib/metrics"
-import { DOWN_TONE, TONES, UI, UP_TONE } from "../lib/ui"
+import { connectErrorText, DOWN_TONE, TONES, UI, UP_TONE } from "../lib/ui"
 import type { TrafficEntry } from "../lib/surgeApi"
 import { splitTrafficBytes } from "../lib/apiModel"
 
@@ -105,9 +104,22 @@ export function TrafficView() {
   const proxyPct = splitTotal > 0 ? 100 - directPct : 0
 
   return (
-    <ScrollView axes="vertical" refreshable={async () => { await refreshNow() }} background={PAGE_BG}>
-      <VStack alignment="leading" spacing={UI.pageSpacing} padding={{ horizontal: UI.pagePadding, top: 8, bottom: 28 }}>
-        <ActivityChips />
+    <ScrollView
+      axes="vertical"
+      refreshable={async () => { await refreshNow() }}
+      frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+    >
+      <VStack alignment="leading" spacing={UI.pageSpacing} padding={{ horizontal: UI.pagePadding, top: 10, bottom: 28 }}>
+        {state.error || state.speedError ? (
+          <Card tone={state.error ? "red" : "orange"} spacing={4}>
+            <Text font={13} fontWeight="semibold" foregroundStyle={state.error ? TONES.red.fg : TONES.orange.fg}>
+              {state.error ? "连接异常" : "实时速率更新异常"}
+            </Text>
+            <Text font={12} foregroundStyle="secondaryLabel">
+              {state.error ? connectErrorText(state.error, "错误", state.errorKind) : state.speedError}
+            </Text>
+          </Card>
+        ) : null}
 
         <HStack spacing={10}>
           <MetricTile

@@ -5,9 +5,8 @@ import { formatEventTime } from "../lib/metrics"
 import { useStoreSelector } from "../lib/store"
 import { useTabAutoRefresh } from "../lib/liveCache"
 import { connectErrorText, type Tone } from "../lib/ui"
-import { BARE_ROW, EmptyState, IconBadge, LIST_STYLE } from "../components/Kit"
-import { ActivityChips } from "../components/SegmentChips"
-import { listTitle } from "./ConnectionsView"
+import { EmptyState, IconBadge } from "../components/Kit"
+import { SEGMENT_LIST_STYLE } from "../components/SegmentChips"
 
 // 事件 identifier 形如 "reload-profile" / "network-changed"，按关键字挑图标
 function eventVisual(e: SurgeEvent): { icon: string; tone: Tone } {
@@ -39,16 +38,10 @@ export function EventsView() {
 
   return (
     <List
-      navigationTitle={listTitle("活动")}
       refreshable={async () => { await load() }}
       frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
-      {...LIST_STYLE}
+      {...SEGMENT_LIST_STYLE}
     >
-      <Section>
-        <VStack {...BARE_ROW}>
-          <ActivityChips />
-        </VStack>
-      </Section>
       {error ? (
         <Section>
           <Text font={14} foregroundStyle="systemRed">{connectErrorText(error, "加载失败")}</Text>

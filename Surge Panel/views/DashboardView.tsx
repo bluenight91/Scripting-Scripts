@@ -398,6 +398,11 @@ export function DashboardView() {
                   peak={peakOut > 0 ? formatSpeedParts(peakOut) : null}
                 />
               </HStack>
+              {!state.error && state.speedError ? (
+                <Text font={11} foregroundStyle="rgba(255,214,10,0.95)" lineLimit={2}>
+                  {`速率更新异常：${state.speedError}`}
+                </Text>
+              ) : null}
               {speedMarks.length >= 4 ? (
                 <Chart
                   frame={{ height: 84 }}

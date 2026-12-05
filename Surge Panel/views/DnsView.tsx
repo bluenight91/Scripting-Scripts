@@ -29,9 +29,8 @@ import { UnsupportedApiNotice } from "../components/ApiUnsupported"
 import { useStoreSelector } from "../lib/store"
 import { useTabAutoRefresh } from "../lib/liveCache"
 import { connectErrorText, TONES } from "../lib/ui"
-import { BARE_ROW, EmptyState, IconBadge, InfoRow, LIST_STYLE, SearchField, Tag } from "../components/Kit"
-import { ActivityChips } from "../components/SegmentChips"
-import { listTitle } from "./ConnectionsView"
+import { EmptyState, IconBadge, InfoRow, LIST_STYLE, SearchField, Tag } from "../components/Kit"
+import { SEGMENT_LIST_STYLE } from "../components/SegmentChips"
 
 export function DnsView() {
   const config = useStoreSelector((s) => s.config)
@@ -117,10 +116,9 @@ export function DnsView() {
 
   return (
     <List
-      navigationTitle={listTitle("活动")}
       refreshable={async () => { await load() }}
       frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
-      {...LIST_STYLE}
+      {...SEGMENT_LIST_STYLE}
       confirmationDialog={{
         isPresented: showFlush,
         onChanged: setShowFlush,
@@ -128,11 +126,6 @@ export function DnsView() {
         actions: <Button title="清除" role="destructive" action={doFlush} />,
       }}
     >
-      <Section>
-        <VStack {...BARE_ROW}>
-          <ActivityChips />
-        </VStack>
-      </Section>
       <Section>
         <SearchField value={query} onChanged={setQuery} prompt="域名 / 地址" />
       </Section>

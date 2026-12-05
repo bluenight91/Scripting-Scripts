@@ -1,28 +1,21 @@
 // 活动 → 连接：活动连接 / 最近请求 / 捕获记录共用连接工作台
 import {
-  Button,
   List,
   NavigationLink,
   Picker,
-  Script,
   Section,
   Text,
   useState,
-  VStack,
 } from "scripting"
 import { getActiveRequests, getRecentRequests, type SurgeRequest } from "../lib/surgeApi"
 import { isRejectPolicy } from "../lib/metrics"
 import { useStoreSelector } from "../lib/store"
 import { useTabAutoRefresh } from "../lib/liveCache"
 import { connectErrorText } from "../lib/ui"
-import { BARE_ROW, EmptyState, LIST_STYLE, SearchField } from "../components/Kit"
-import { ActivityChips } from "../components/SegmentChips"
+import { EmptyState, SearchField } from "../components/Kit"
+import { SEGMENT_LIST_STYLE } from "../components/SegmentChips"
 import { ConnectionsModePicker, RequestDetailView, RequestRow } from "../components/RequestRecord"
 import { CaptureSessionsView } from "./CaptureSessionsView"
-
-export function listTitle(title: string): string | undefined {
-  return Script.env === "home_screen" ? undefined : title
-}
 
 export function ConnectionsView() {
   const mode = useStoreSelector((s) => s.connectionsMode)
@@ -93,16 +86,10 @@ function RequestListView({ active }: { active: boolean }) {
 
   return (
     <List
-      navigationTitle={listTitle("活动")}
       refreshable={async () => { await load() }}
       frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
-      {...LIST_STYLE}
+      {...SEGMENT_LIST_STYLE}
     >
-      <Section>
-        <VStack {...BARE_ROW}>
-          <ActivityChips />
-        </VStack>
-      </Section>
       <Section>
         <ConnectionsModePicker />
         <SearchField value={query} onChanged={setQuery} prompt="URL / 主机 / 策略" />

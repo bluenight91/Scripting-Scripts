@@ -6,7 +6,6 @@ import {
   List,
   NavigationLink,
   ProgressView,
-  Script,
   Section,
   Spacer,
   Text,
@@ -41,7 +40,7 @@ import { useStoreSelector } from "../lib/store"
 import { useTabAutoRefresh } from "../lib/liveCache"
 import { connectErrorText, IS_GLASS, TONES } from "../lib/ui"
 import { BARE_ROW, Card, EmptyState, IconBadge, LIST_STYLE, SearchField, Tag, latencyTone } from "../components/Kit"
-import { RoutingChips } from "../components/SegmentChips"
+import { SEGMENT_LIST_STYLE } from "../components/SegmentChips"
 
 function DelayLabel({
   status,
@@ -158,16 +157,10 @@ export function PoliciesView() {
 
   return (
     <List
-      navigationTitle={Script.env === "home_screen" ? undefined : "分流"}
       refreshable={async () => { await load(true) }}
       frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
-      {...LIST_STYLE}
+      {...SEGMENT_LIST_STYLE}
     >
-      <Section>
-        <VStack {...BARE_ROW}>
-          <RoutingChips />
-        </VStack>
-      </Section>
       <Section>
         <SearchField value={query} onChanged={setQuery} prompt="策略组名称" />
       </Section>

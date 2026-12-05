@@ -53,8 +53,21 @@ export function isUnknownPathBody(body?: string): boolean {
   return /^\s*unknown\s+path\s*$/i.test(text)
 }
 
-export function keywordsToLines(items: string[]): string {
-  return items.join("\n")
+export function keywordsToLines(items?: string[] | null): string {
+  return Array.isArray(items) ? items.join("\n") : ""
+}
+
+export function formatCaptureFilterSummary(
+  filter?: { type?: string | null; keywords?: string[] | null } | null
+): string | undefined {
+  if (!filter) return undefined
+  const type = typeof filter.type === "string" && filter.type.trim() ? filter.type.trim() : undefined
+  const keywords = Array.isArray(filter.keywords)
+    ? filter.keywords.filter((item): item is string => typeof item === "string" && item.length > 0)
+    : []
+  if (!type && keywords.length === 0) return undefined
+  if (!type) return keywords.join(", ")
+  return keywords.length > 0 ? `${type}：${keywords.join(", ")}` : type
 }
 
 export function linesToKeywords(text: string): string[] {

@@ -3,7 +3,6 @@ import {
   HStack,
   List,
   Picker,
-  Script,
   Section,
   Spacer,
   Text,
@@ -14,8 +13,8 @@ import {
 import { getRules } from "../lib/surgeApi"
 import { needsSetup, useStoreSelector } from "../lib/store"
 import { connectErrorText, type Tone } from "../lib/ui"
-import { BARE_ROW, EmptyState, LIST_STYLE, SearchField, Tag } from "../components/Kit"
-import { RoutingChips } from "../components/SegmentChips"
+import { EmptyState, SearchField, Tag } from "../components/Kit"
+import { SEGMENT_LIST_STYLE } from "../components/SegmentChips"
 
 type ParsedRule = {
   raw: string
@@ -100,16 +99,10 @@ export function RulesView() {
 
   return (
     <List
-      navigationTitle={Script.env === "home_screen" ? undefined : "分流"}
       refreshable={async () => { await load() }}
       frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
-      {...LIST_STYLE}
+      {...SEGMENT_LIST_STYLE}
     >
-      <Section>
-        <VStack {...BARE_ROW}>
-          <RoutingChips />
-        </VStack>
-      </Section>
       {error ? (
         <Section>
           <Text font={14} foregroundStyle="systemRed">{connectErrorText(error, "加载失败")}</Text>
