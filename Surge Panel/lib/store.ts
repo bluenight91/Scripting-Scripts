@@ -41,7 +41,7 @@ export type HistoryPoint = {
 
 export type Prefs = {
   autoRefresh: boolean
-  intervalSec: 3 | 5 | 10
+  intervalSec: 1 | 2 | 3 | 5 | 10
   maxPoints: 180 | 360 | 720
   /** 仪表盘隐藏实例地址与本机 IP，方便截图分享 */
   hideAddresses: boolean

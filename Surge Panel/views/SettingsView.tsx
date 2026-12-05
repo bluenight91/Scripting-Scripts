@@ -406,7 +406,7 @@ export function SettingsView() {
 
       <Section
         header={<Text>面板</Text>}
-        footer={<Text font={13}>刷新间隔用于内存趋势与引擎指标；新版 Surge 直接提供近 60 秒速率历史（/v1/traffic/speed），旧版回退为面板每秒采样（/v1/traffic）。仪表盘点按地址也可隐藏本机 IP，方便截图。</Text>}
+        footer={<Text font={13}>1 秒为实时档，Surge 速率接口本身为 1 Hz，不提供无意义的亚秒重复请求。间隔同时用于内存趋势、引擎指标和当前可见列表；新版 Surge 直接提供近 60 秒速率历史，旧版由面板每秒采样。仪表盘点按地址也可隐藏本机 IP。</Text>}
       >
         <Toggle value={prefs.autoRefresh} onChanged={(v: boolean) => savePrefs({ ...prefs, autoRefresh: v })}>
           <ListRow icon="arrow.clockwise" tone="green" title="自动刷新" />
@@ -414,8 +414,10 @@ export function SettingsView() {
         <Picker
           title="刷新间隔"
           value={String(prefs.intervalSec)}
-          onChanged={(v: string) => savePrefs({ ...prefs, intervalSec: Number(v) as 3 | 5 | 10 })}
+          onChanged={(v: string) => savePrefs({ ...prefs, intervalSec: Number(v) as 1 | 2 | 3 | 5 | 10 })}
         >
+          <Text tag="1">1 秒（实时）</Text>
+          <Text tag="2">2 秒</Text>
           <Text tag="3">3 秒</Text>
           <Text tag="5">5 秒</Text>
           <Text tag="10">10 秒</Text>
@@ -561,7 +563,7 @@ function ModulesView() {
                       <Text font={16} lineLimit={2}>{name}</Text>
                     </VStack>
                     <Spacer />
-                    {meta ? <NavigationLink title="详情" destination={<ModuleDetailView name={name} />} /> : null}
+                    {meta ? <NavigationLink title="" accessibilityLabel="查看模块详情" destination={<ModuleDetailView name={name} />} /> : null}
                   </HStack>
                 </Toggle>
                 {subtitle ? <Text font={12} foregroundStyle="secondaryLabel" lineLimit={2}>{subtitle}</Text> : null}

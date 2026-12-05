@@ -116,7 +116,8 @@ export function TrafficView() {
           <ActivityChips />
         </VStack>
       </Section>
-      <VStack alignment="leading" spacing={UI.pageSpacing} padding={{ horizontal: UI.pagePadding, top: 8, bottom: 28 }}>
+      <Section>
+        <VStack alignment="leading" spacing={UI.pageSpacing} padding={{ horizontal: UI.pagePadding, top: 8, bottom: 28 }}>
         <HStack spacing={10}>
           <MetricTile
             icon="arrow.down"
@@ -222,7 +223,8 @@ export function TrafficView() {
             ))
           )}
         </Card>
-      </VStack>
+        </VStack>
+      </Section>
     </List>
   )
 }
