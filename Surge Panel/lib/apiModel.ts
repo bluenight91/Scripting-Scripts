@@ -53,6 +53,13 @@ export function isUnknownPathBody(body?: string): boolean {
   return /^\s*unknown\s+path\s*$/i.test(text)
 }
 
+export function parseLogFileSizeLimit(text: string): number | null {
+  const value = text.trim()
+  if (!/^(?:0|[1-9]\d*)$/.test(value)) return null
+  const parsed = Number(value)
+  return Number.isSafeInteger(parsed) ? parsed : null
+}
+
 export function nextCaptureOffset(page: {
   offset: number
   returned: number

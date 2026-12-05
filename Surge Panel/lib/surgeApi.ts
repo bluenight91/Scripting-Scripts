@@ -514,6 +514,19 @@ export const getPolicyDetail = (c: SurgeConfig, policyName: string) =>
 export const setLogLevel = (c: SurgeConfig, level: string) =>
   post<void>(c, "/v1/log/level", { level })
 
+export type DiagnosticSettings = {
+  "log-level": string
+  "log-file-size-limit": number
+  "debug-cpu-usage": boolean
+  "ponte-debug-notification": boolean
+}
+
+export const getDiagnosticSettings = (c: SurgeConfig) =>
+  get<DiagnosticSettings>(c, "/v1/diagnostic-settings")
+
+export const updateDiagnosticSettings = (c: SurgeConfig, patch: Partial<DiagnosticSettings>) =>
+  post<DiagnosticSettings>(c, "/v1/diagnostic-settings", patch)
+
 export const getCurrentProfile = (c: SurgeConfig, sensitive = false) =>
   get<{ profile?: string } | string>(c, `/v1/profiles/current?sensitive=${sensitive ? 1 : 0}`)
 

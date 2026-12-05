@@ -19,11 +19,13 @@ import {
   evaluateScript,
   formatProfileValue,
   getCurrentProfile,
+  getDiagnosticSettings,
   getFeature,
   getModules,
   getOutboundGlobal,
   getOutboundMode,
   getRules,
+  isUnsupportedApiError,
   parseProfileSections,
   reloadProfile,
   setFeature,
@@ -32,7 +34,9 @@ import {
   setOutboundGlobal,
   setOutboundMode,
   stopEngine,
+  updateDiagnosticSettings,
   FEATURE_LABELS,
+  type DiagnosticSettings,
   type FeatureKey,
   type ProfileLine,
   type ProfileSection,
@@ -43,6 +47,7 @@ import { clearHistory, needsSetup, savePrefs, useStoreSelector } from "../lib/st
 import { ScriptsView } from "./ScriptsView"
 import { InstancesView } from "./InstancesView"
 import { ExternalResourcesView } from "./ExternalResourcesView"
+import { DiagnosticSettingsView } from "./DiagnosticSettingsView"
 import { ConnectionPill } from "../components/ConnectionStatus"
 import { IconBadge, LIST_STYLE, ListRow, Tag } from "../components/Kit"
 import type { Tone } from "../lib/ui"
@@ -91,9 +96,31 @@ export function SettingsView() {
   // 确认弹窗
   const [confirm, setConfirm] = useState<null | "reload" | "stop" | "clearHistory">(null)
   const [actionMsg, setActionMsg] = useState<string | null>(null)
-  // 日志级别（API 无读取端点，仅展示默认；修改立即生效）
   const [logLevel, setLogLevel] = useState("notify")
+  const [diagnostics, setDiagnostics] = useState<DiagnosticSettings | null>(null)
+  const [diagnosticsUnsupported, setDiagnosticsUnsupported] = useState(false)
   const [localAddrs, setLocalAddrs] = useState<{ ipv4?: string; ipv6?: string }>({})
+
+  function applyDiagnostics(next: DiagnosticSettings) {
+    setDiagnostics(next)
+    setLogLevel(next["log-level"])
+  }
+
+  async function loadDiagnostics() {
+    if (needsSetup()) {
+      setDiagnostics(null)
+      setDiagnosticsUnsupported(false)
+      return
+    }
+    try {
+      applyDiagnostics(await getDiagnosticSettings(config))
+      setDiagnosticsUnsupported(false)
+    } catch (e) {
+      setDiagnostics(null)
+      if (isUnsupportedApiError(e)) setDiagnosticsUnsupported(true)
+      else setEngineError(String(e))
+    }
+  }
 
   async function loadEngineState() {
     if (needsSetup()) {
@@ -102,9 +129,12 @@ export function SettingsView() {
       setPolicyChoices([])
       setFeatures(null)
       setEngineError(null)
+      setDiagnostics(null)
+      setDiagnosticsUnsupported(false)
       setLocalAddrs({})
       return
     }
+    void loadDiagnostics()
     evaluateScript(config, "$done($network)", "generic", 3)
       .then((raw) => {
         setLocalAddrs(parsePrimaryAddresses(raw))
@@ -166,12 +196,20 @@ export function SettingsView() {
   }
 
   async function changeLogLevel(level: string) {
+    const previous = logLevel
     setLogLevel(level)
     try {
-      await setSurgeLogLevel(config, level)
-      setActionMsg(`日志级别已切换为 ${level}（仅当前会话有效）`)
+      if (diagnostics) {
+        applyDiagnostics(await updateDiagnosticSettings(config, { "log-level": level }))
+        setActionMsg(`日志级别已切换为 ${level}（设备级设置，重启保留）`)
+      } else {
+        await setSurgeLogLevel(config, level)
+        setActionMsg(`日志级别已切换为 ${level}（兼容模式，立即生效）`)
+      }
     } catch (e) {
+      setLogLevel(previous)
       setEngineError(String(e))
+      if (diagnostics) void loadDiagnostics()
     }
   }
 
@@ -293,6 +331,16 @@ export function SettingsView() {
           <Text tag="warning">warning</Text>
           <Text tag="error">error（最少）</Text>
         </Picker>
+        {setup ? null : (
+          <NavigationLink destination={<DiagnosticSettingsView initial={diagnostics} onChanged={applyDiagnostics} />}>
+            <ListRow
+              icon="stethoscope"
+              tone="purple"
+              title="诊断设置"
+              subtitle={diagnosticsUnsupported ? "当前实例不支持，日志级别使用兼容模式" : diagnostics ? "设备级设置 · 重启保留" : "加载中…"}
+            />
+          </NavigationLink>
+        )}
       </Section>
 
       <Section header={<Text>功能</Text>} footer={<Text font={13}>开关立即写入当前实例。模块页支持搜索；外部资源使用 Surge 5.23（TestFlight 5.102）新增的接口。</Text>}>
