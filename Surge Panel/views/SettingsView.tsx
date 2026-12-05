@@ -38,6 +38,7 @@ import {
   FEATURE_LABELS,
   type DiagnosticSettings,
   type FeatureKey,
+  type ModulesResponse,
   type ProfileLine,
   type ProfileSection,
 } from "../lib/surgeApi"
@@ -48,6 +49,7 @@ import { ScriptsView } from "./ScriptsView"
 import { InstancesView } from "./InstancesView"
 import { ExternalResourcesView } from "./ExternalResourcesView"
 import { DiagnosticSettingsView } from "./DiagnosticSettingsView"
+import { ModuleDetailView } from "./ModuleDetailView"
 import { ConnectionPill } from "../components/ConnectionStatus"
 import { IconBadge, LIST_STYLE, ListRow, Tag } from "../components/Kit"
 import type { Tone } from "../lib/ui"
@@ -440,7 +442,7 @@ export function SettingsView() {
 
 function ModulesView() {
   const config = useStoreSelector((s) => s.config)
-  const [modules, setModules] = useState<{ available: string[]; enabled: string[] } | null>(null)
+  const [modules, setModules] = useState<ModulesResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState("")
 
@@ -468,6 +470,7 @@ function ModulesView() {
         ? {
             available: m.available,
             enabled: v ? [...m.enabled, name] : m.enabled.filter((x) => x !== name),
+            modules: m.modules,
           }
         : m
     )
@@ -482,7 +485,10 @@ function ModulesView() {
   const q = query.trim().toLowerCase()
   const available = modules?.available ?? []
   const enabled = modules?.enabled ?? []
-  const shown = q ? available.filter((name) => name.toLowerCase().includes(q)) : available
+  const metaFor = (name: string) => modules?.modules?.find((item) => item.name === name)
+  const shown = q
+    ? available.filter((name) => `${name} ${metaFor(name)?.description ?? ""}`.toLowerCase().includes(q))
+    : available
 
   return (
     <List
@@ -510,14 +516,28 @@ function ModulesView() {
         ) : shown.length === 0 ? (
           <Text foregroundStyle="secondaryLabel">{q ? "无匹配模块" : "无可用模块"}</Text>
         ) : (
-          shown.map((name) => (
-            <Toggle
-              key={name}
-              title={name}
-              value={enabled.includes(name)}
-              onChanged={(v: boolean) => toggleModule(name, v)}
-            />
-          ))
+          shown.map((name) => {
+            const meta = metaFor(name)
+            const subtitle = [
+              meta?.type ?? null,
+              meta?.header?.version ? `v${meta.header.version}` : null,
+              meta?.description ?? null,
+              meta?.["load-error"] ? `加载错误：${meta["load-error"]}` : null,
+            ].filter(Boolean).join(" · ")
+            return (
+              <VStack key={name} alignment="leading" spacing={4}>
+                <HStack spacing={8}>
+                  <Toggle
+                    title={name}
+                    value={enabled.includes(name)}
+                    onChanged={(v: boolean) => toggleModule(name, v)}
+                  />
+                  {meta ? <NavigationLink title="详情" destination={<ModuleDetailView name={name} />} /> : null}
+                </HStack>
+                {subtitle ? <Text font={12} foregroundStyle="secondaryLabel" lineLimit={2}>{subtitle}</Text> : null}
+              </VStack>
+            )
+          })
         )}
       </Section>
     </List>

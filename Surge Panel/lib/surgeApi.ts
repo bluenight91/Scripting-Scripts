@@ -293,6 +293,24 @@ export const getEvents = (c: SurgeConfig) => get<{ events: SurgeEvent[] }>(c, "/
 
 export const getPolicies = (c: SurgeConfig) => get<{ proxies: string[] }>(c, "/v1/policies")
 
+export async function getAvoidedPolicies(c: SurgeConfig): Promise<string[]> {
+  const r = await get<{ policies?: string[] }>(c, "/v1/policies/avoided")
+  return r.policies ?? []
+}
+
+export async function setPolicyAvoided(c: SurgeConfig, policyName: string, avoided: boolean): Promise<string[]> {
+  const r = await post<{ policies?: string[] }>(c, "/v1/policies/avoided", {
+    policy_name: policyName,
+    avoided,
+  })
+  return r.policies ?? []
+}
+
+export async function clearAvoidedPolicies(c: SurgeConfig): Promise<string[]> {
+  const r = await post<{ policies?: string[] }>(c, "/v1/policies/avoided", { clear: true })
+  return r.policies ?? []
+}
+
 /**
  * include_external=true（Surge TestFlight 新增）：额外返回 policy-path 外部策略组里的节点。
  * 旧版本忽略该参数，external 为 null，调用方按「不支持」处理即可。
@@ -653,8 +671,30 @@ export const getFeature = (c: SurgeConfig, f: FeatureKey) =>
 export const setFeature = (c: SurgeConfig, f: FeatureKey, enabled: boolean) =>
   post<void>(c, `/v1/features/${f}`, { enabled })
 
-export const getModules = (c: SurgeConfig) =>
-  get<{ available: string[]; enabled: string[] }>(c, "/v1/modules")
+export type SurgeModuleMeta = {
+  name: string
+  enabled: boolean
+  type: "internal" | "local" | "installed" | string
+  path?: string
+  description?: string | null
+  category?: string | null
+  header: Record<string, string>
+  arguments: string[]
+  "updated-at"?: number | null
+  sections?: Record<string, number>
+  "load-error"?: string
+}
+
+export type ModulesResponse = {
+  available: string[]
+  enabled: string[]
+  modules?: SurgeModuleMeta[]
+}
+
+export const getModules = (c: SurgeConfig) => get<ModulesResponse>(c, "/v1/modules")
+
+export const getModuleDetail = (c: SurgeConfig, name: string) =>
+  get<SurgeModuleMeta & { text: string }>(c, `/v1/modules/detail?name=${encodeURIComponent(name)}`)
 
 export const setModule = (c: SurgeConfig, name: string, enabled: boolean) =>
   post<void>(c, "/v1/modules", { [name]: enabled })

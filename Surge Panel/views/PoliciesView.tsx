@@ -15,6 +15,8 @@ import {
   VStack,
 } from "scripting"
 import {
+  clearAvoidedPolicies,
+  getAvoidedPolicies,
   getPolicies,
   getPoliciesWithExternal,
   getPolicyBenchmarks,
@@ -23,8 +25,10 @@ import {
   getPolicyGroups,
   getGroupTestResults,
   getProxyGroupOrder,
+  isUnsupportedApiError,
   orderPolicyGroupNames,
   selectPolicyGroup,
+  setPolicyAvoided,
   surgeApiErrorMessage,
   testPolicies,
   testPoliciesByIdentifier,
@@ -81,6 +85,8 @@ export function PoliciesView() {
   const [selections, setSelections] = useState<Record<string, string>>({})
   const [benchmarks, setBenchmarks] = useState<Record<string, PolicyBenchmarkResult> | null>(null)
   const [testResults, setTestResults] = useState<Record<string, unknown> | null>(null)
+  const [avoided, setAvoided] = useState<Set<string> | null>(null)
+  const [clearingAvoided, setClearingAvoided] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [query, setQuery] = useState("")
@@ -89,14 +95,19 @@ export function PoliciesView() {
     setLoading(true)
     setError(null)
     try {
-      const [g, bm, tr] = await Promise.all([
+      const [g, bm, tr, avoidedResult] = await Promise.all([
         getPolicyGroups(config),
         getPolicyBenchmarks(config).catch(() => ({}) as Record<string, PolicyBenchmarkResult>),
         getGroupTestResults(config).catch(() => ({}) as Record<string, unknown>),
+        getAvoidedPolicies(config).catch((e) => {
+          if (isUnsupportedApiError(e)) return null
+          throw e
+        }),
       ])
       setGroups(g)
       setBenchmarks(bm ?? {})
       setTestResults(tr ?? {})
+      setAvoided(avoidedResult === null ? null : new Set(avoidedResult))
       const apiNames = Object.keys(g)
       try {
         // 组顺序解析自整份配置，已做内存缓存；下拉刷新时强制重取
@@ -128,6 +139,19 @@ export function PoliciesView() {
 
   useTabAutoRefresh("routing", () => load())
 
+  async function clearAllAvoided() {
+    if (clearingAvoided) return
+    setClearingAvoided(true)
+    setError(null)
+    try {
+      setAvoided(new Set(await clearAvoidedPolicies(config)))
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setClearingAvoided(false)
+    }
+  }
+
   const names = groups ? (groupOrder.length ? groupOrder : Object.keys(groups)) : []
   const q = query.trim().toLowerCase()
   const filtered = q ? names.filter((n) => n.toLowerCase().includes(q)) : names
@@ -158,6 +182,16 @@ export function PoliciesView() {
           <EmptyState icon="hourglass" title="加载中…" />
         </Section>
       ) : null}
+      {avoided !== null && avoided.size > 0 ? (
+        <Section footer={<Text font={12}>规避是跨所有自动组的软标记，不会禁用节点；直接引用和手动选择不受影响，Surge 重启后清空。</Text>}>
+          <Button
+            title={clearingAvoided ? "清除中…" : `清除全部规避（${avoided.size}）`}
+            systemImage="arrow.uturn.backward"
+            disabled={clearingAvoided}
+            action={() => { void clearAllAvoided() }}
+          />
+        </Section>
+      ) : null}
       {groups ? (
         <Section
           header={<Text>{q ? `${filtered.length} / ${names.length} 个策略组` : `${names.length} 个策略组`}</Text>}
@@ -184,6 +218,8 @@ export function PoliciesView() {
                     initialSelection={selected ?? null}
                     initialBenchmarks={benchmarks}
                     initialTestResults={testResults}
+                    initialAvoided={avoided}
+                    onAvoidedChanged={(next) => setAvoided(new Set(next))}
                     onChanged={() => {
                       getPolicyGroupSelection(config, name)
                         .then((r) => setSelections((s) => ({ ...s, [name]: r.policy })))
@@ -260,6 +296,8 @@ export function GroupDetailView({
   initialSelection,
   initialBenchmarks = null,
   initialTestResults = null,
+  initialAvoided,
+  onAvoidedChanged,
   onChanged,
 }: {
   groupName: string
@@ -267,6 +305,8 @@ export function GroupDetailView({
   initialSelection: string | null
   initialBenchmarks?: Record<string, PolicyBenchmarkResult> | null
   initialTestResults?: Record<string, unknown> | null
+  initialAvoided?: Set<string> | null
+  onAvoidedChanged?: (policies: string[]) => void
   onChanged: () => void
 }) {
   const config = useStoreSelector((s) => s.config)
@@ -290,6 +330,32 @@ export function GroupDetailView({
     PolicyBenchmarkResult
   > | null>(initialBenchmarks)
   const [groupTests, setGroupTests] = useState<Record<string, unknown> | null>(initialTestResults)
+  const [avoided, setAvoided] = useState<Set<string> | null>(initialAvoided ?? null)
+  const [avoiding, setAvoiding] = useState(false)
+
+  useEffect(() => {
+    if (initialAvoided !== undefined) setAvoided(initialAvoided)
+  }, [initialAvoided])
+
+  useEffect(() => {
+    let cancelled = false
+    getAvoidedPolicies(config)
+      .then((next) => {
+        if (cancelled) return
+        setAvoided(new Set(next))
+        onAvoidedChanged?.(next)
+      })
+      .catch((e) => {
+        if (!cancelled && isUnsupportedApiError(e)) setAvoided(null)
+        if (!cancelled && !isUnsupportedApiError(e)) setError(String(e))
+      })
+    return () => { cancelled = true }
+  }, [config])
+
+  function applyAvoided(next: string[]) {
+    setAvoided(new Set(next))
+    onAvoidedChanged?.(next)
+  }
 
   function refreshBenchmarks() {
     return getPolicyBenchmarks(config)
@@ -459,6 +525,23 @@ export function GroupDetailView({
   }
 
   const selectedOpt = selection ? options.find((o) => o.name === selection) : undefined
+  const selectionIsAvoided = selection ? avoided?.has(selection) ?? false : false
+  const canAvoidSelection = Boolean(
+    autoGroup === true && selectedOpt && !selectedOpt.isGroup && isStandalone(selectedOpt.name) && avoided !== null
+  )
+
+  async function toggleAvoidSelected() {
+    if (!selectedOpt || avoiding || avoided === null) return
+    setAvoiding(true)
+    setError(null)
+    try {
+      applyAvoided(await setPolicyAvoided(config, selectedOpt.name, !avoided.has(selectedOpt.name)))
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setAvoiding(false)
+    }
+  }
 
   return (
     <List navigationTitle={groupName} navigationBarTitleDisplayMode="inline" {...LIST_STYLE}>
@@ -471,6 +554,7 @@ export function GroupDetailView({
             {externalCount > 0
               ? `\n${externalCount} 个「外部」节点来自 policy-path，「全部测速」经脚本 $httpClient 逐个请求（需开启脚本功能），数值为完整 HTTP 耗时`
               : ""}
+            {avoided !== null ? "\n规避是跨自动组的软标记：仅无其他可用成员时兜底，手动选择和直接引用忽略，Surge 重启后清空" : ""}
           </Text>
         }
       >
@@ -503,6 +587,14 @@ export function GroupDetailView({
                 <Text font={12} foregroundStyle="secondaryLabel" lineLimit={1}>{testProgress || "测速中…"}</Text>
               ) : null}
             </HStack>
+            {canAvoidSelection ? (
+              <Button
+                title={avoiding ? "更新中…" : selectionIsAvoided ? "在自动组中恢复此节点" : "在自动组中规避此节点"}
+                systemImage={selectionIsAvoided ? "arrow.uturn.backward" : "hand.raised"}
+                disabled={avoiding}
+                action={() => { void toggleAvoidSelected() }}
+              />
+            ) : null}
           </Card>
         </VStack>
       </Section>
@@ -544,6 +636,7 @@ export function GroupDetailView({
                 <HStack spacing={6}>
                   <Text font={16} fontWeight={isSelected ? "semibold" : "regular"} lineLimit={1} minScaleFactor={0.7}>{o.name}</Text>
                   {isElected ? <Tag text="最优" tone="green" /> : null}
+                  {autoGroup === true && avoided?.has(o.name) ? <Tag text="已规避" tone="orange" /> : null}
                   {externalId(o.name) ? <Tag text="外部" tone="teal" /> : null}
                 </HStack>
                 <Text font={12} foregroundStyle="secondaryLabel">{o.typeDescription}</Text>
