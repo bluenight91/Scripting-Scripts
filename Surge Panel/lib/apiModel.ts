@@ -75,6 +75,12 @@ export function parseLogFileSizeLimit(text: string): number | null {
   return Number.isSafeInteger(parsed) ? parsed : null
 }
 
+export function contentEncodingFromHeaders(headers?: string): string {
+  if (!headers) return "identity"
+  const match = /^content-encoding\s*:\s*([^\r\n]+)$/im.exec(headers)
+  return match?.[1]?.trim().toLowerCase() || "identity"
+}
+
 export function nextCaptureOffset(page: {
   offset: number
   returned: number

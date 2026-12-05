@@ -54,7 +54,7 @@ export const TAB_ORDER: TabId[] = ["dashboard", "routing", "activity", "settings
 
 export type RoutingSegment = "groups" | "rules"
 export type ActivitySegment = "traffic" | "connections" | "dns" | "events"
-export type ConnectionsMode = "active" | "recent"
+export type ConnectionsMode = "active" | "recent" | "capture"
 
 export type StoreState = {
   instances: SurgeInstance[]

@@ -701,6 +701,94 @@ export const getCaptureFilters = (c: SurgeConfig) =>
 export const updateCaptureFilter = (c: SurgeConfig, scope: CaptureScope, patch: Partial<CaptureFilter>) =>
   post<CaptureFilterUpdateResponse>(c, "/v1/capture/filters", { scope, ...patch })
 
+export type CaptureSession = {
+  name: string
+  active: boolean
+  createdDate?: number
+  requestCount: number
+  size?: number
+  source?: string
+  startDate?: number
+  endDate?: number
+  endReason?: string
+  limits?: { time: number; size: number; requestCount: number }
+  filter?: CaptureFilter
+}
+
+export type CaptureSessionRequest = SurgeRequest & {
+  key: string
+  requestHeader?: string
+  responseHeader?: string
+  responseTrailer?: string
+}
+
+export type CaptureSessionRequestsResponse = {
+  session: string
+  active: boolean
+  total: number
+  matched?: number
+  offset: number
+  returned: number
+  requests: CaptureSessionRequest[]
+}
+
+export type CaptureBodyType = "request" | "response"
+
+export type CaptureBodyResponse = {
+  session: string
+  key: string
+  type: CaptureBodyType
+  length: number
+  offset: number
+  truncated: boolean
+  data: string
+}
+
+export async function getCaptureSessions(c: SurgeConfig, includeSize = false): Promise<CaptureSession[]> {
+  const r = await get<{ sessions?: CaptureSession[] }>(
+    c,
+    `/v1/capture/sessions${includeSize ? "?include_size=true" : ""}`
+  )
+  return r.sessions ?? []
+}
+
+export function getCaptureSessionRequests(
+  c: SurgeConfig,
+  { name, offset = 0, limit = 100, filter }: { name: string; offset?: number; limit?: number; filter?: string }
+): Promise<CaptureSessionRequestsResponse> {
+  const safeOffset = Number.isFinite(offset) ? Math.max(0, Math.floor(offset)) : 0
+  const safeLimit = Number.isFinite(limit) ? Math.min(500, Math.max(1, Math.floor(limit))) : 100
+  const query = [
+    `name=${encodeURIComponent(name)}`,
+    `offset=${safeOffset}`,
+    `limit=${safeLimit}`,
+    ...(filter ? [`filter=${encodeURIComponent(filter)}`] : []),
+  ].join("&")
+  return get<CaptureSessionRequestsResponse>(c, `/v1/capture/sessions/requests?${query}`)
+}
+
+export function getCaptureSessionBody(
+  c: SurgeConfig,
+  { name, key, type, offset, length = 524288 }: {
+    name: string
+    key: string
+    type: CaptureBodyType
+    offset: number
+    length?: number
+  }
+): Promise<CaptureBodyResponse> {
+  const safeOffset = Number.isFinite(offset) ? Math.max(0, Math.floor(offset)) : 0
+  const safeLength = Number.isFinite(length) ? Math.min(1048576, Math.max(1, Math.floor(length))) : 524288
+  const query = [
+    `name=${encodeURIComponent(name)}`,
+    `key=${encodeURIComponent(key)}`,
+    `type=${type}`,
+    `offset=${safeOffset}`,
+    `length=${safeLength}`,
+  ].join("&")
+  return get<CaptureBodyResponse>(c, `/v1/capture/sessions/data?${query}`)
+}
+
 export type SurgeModuleMeta = {
   name: string
   enabled: boolean
