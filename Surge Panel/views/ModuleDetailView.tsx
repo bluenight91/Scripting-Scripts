@@ -27,6 +27,9 @@ export function ModuleDetailView({ name }: { name: string }) {
     void load()
   }, [config, name])
 
+  const headerEntries = detail?.header ? Object.entries(detail.header) : []
+  const moduleArguments = Array.isArray(detail?.arguments) ? detail.arguments : []
+
   return (
     <List {...LIST_STYLE} navigationTitle={name} navigationBarTitleDisplayMode="inline" refreshable={async () => { await load() }}>
       {unsupported ? (
@@ -55,14 +58,18 @@ export function ModuleDetailView({ name }: { name: string }) {
           </Section>
 
           <Section header={<Text>模块头</Text>}>
-            {Object.entries(detail.header).map(([key, value]) => <InfoRow key={key} label={key} value={value} />)}
+            {headerEntries.length === 0 ? (
+              <Text foregroundStyle="secondaryLabel">无模块头</Text>
+            ) : (
+              headerEntries.map(([key, value]) => <InfoRow key={key} label={key} value={value} />)
+            )}
           </Section>
 
           <Section header={<Text>声明参数</Text>} footer={<Text font={12}>Surge 只返回参数名，不返回参数值。</Text>}>
-            {detail.arguments.length === 0 ? (
+            {moduleArguments.length === 0 ? (
               <Text foregroundStyle="secondaryLabel">无声明参数</Text>
             ) : (
-              detail.arguments.map((argument) => <Text key={argument} fontDesign="monospaced">{argument}</Text>)
+              moduleArguments.map((argument) => <Text key={argument} fontDesign="monospaced">{argument}</Text>)
             )}
           </Section>
 
@@ -81,7 +88,11 @@ export function ModuleDetailView({ name }: { name: string }) {
           </Section>
 
           <Section header={<Text>原始文本</Text>}>
-            <Text font={12} fontDesign="monospaced" multilineTextAlignment="leading">{detail.text}</Text>
+            {detail.text ? (
+              <Text font={12} fontDesign="monospaced" multilineTextAlignment="leading">{detail.text}</Text>
+            ) : (
+              <Text foregroundStyle="secondaryLabel">无原始文本</Text>
+            )}
           </Section>
         </>
       )}

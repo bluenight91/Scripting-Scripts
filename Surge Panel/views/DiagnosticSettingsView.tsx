@@ -28,6 +28,7 @@ export function DiagnosticSettingsView({
   onChanged: (settings: DiagnosticSettings) => void
 }) {
   const config = useStoreSelector((s) => s.config)
+  const [generation] = useState({ current: 0 })
   const [settings, setSettings] = useState<DiagnosticSettings | null>(initial)
   const [sizeText, setSizeText] = useState(initial ? String(initial["log-file-size-limit"]) : "0")
   const [saving, setSaving] = useState(false)
@@ -41,18 +42,28 @@ export function DiagnosticSettingsView({
     onChanged(next)
   }
 
-  async function load() {
+  async function load(preserveError = false) {
+    const id = ++generation.current
     if (needsSetup()) {
       setSettings(null)
+      setError(null)
+      setUnsupported(null)
+      setMessage(null)
       return
     }
-    setError(null)
-    setUnsupported(null)
+    if (!preserveError) {
+      setError(null)
+      setUnsupported(null)
+      setMessage(null)
+    }
     try {
-      apply(await getDiagnosticSettings(config))
+      const next = await getDiagnosticSettings(config)
+      if (id !== generation.current) return
+      apply(next)
     } catch (e) {
+      if (id !== generation.current) return
       if (isUnsupportedApiError(e)) setUnsupported(e)
-      else setError(String(e))
+      else if (!preserveError) setError(String(e))
     }
   }
 
@@ -63,27 +74,33 @@ export function DiagnosticSettingsView({
 
   useEffect(() => {
     void load()
+    return () => { generation.current++ }
   }, [config])
 
   async function applyPatch(patch: Partial<DiagnosticSettings>, success: string) {
     if (saving) return
+    const id = ++generation.current
     setSaving(true)
     setError(null)
     setMessage(null)
     try {
-      apply(await updateDiagnosticSettings(config, patch))
+      const next = await updateDiagnosticSettings(config, patch)
+      if (id !== generation.current) return
+      apply(next)
       setMessage(success)
     } catch (e) {
+      if (id !== generation.current) return
       setError(String(e))
-      await load()
+      await load(true)
     } finally {
-      setSaving(false)
+      if (id === generation.current) setSaving(false)
     }
   }
 
   async function saveSizeLimit() {
     const limit = parseLogFileSizeLimit(sizeText)
     if (limit === null) {
+      setMessage(null)
       setError("日志文件大小上限必须是非负整数 MB，0 表示使用默认值")
       return
     }

@@ -1,4 +1,5 @@
-// 分流 / 活动 Tab 顶部分段芯片，放进 List / ScrollView 内以便下拉刷新作用在整页
+// 分流 / 活动 Tab 顶部分段芯片，与下方列表 / 滚动容器共用同一外层壳，切换分段时不跳动
+import { Script, VStack } from "scripting"
 import {
   setActivitySegment,
   setRoutingSegment,
@@ -6,7 +7,42 @@ import {
   type ActivitySegment,
   type RoutingSegment,
 } from "../lib/store"
-import { ChipBar, type ChipItem } from "./Kit"
+import { UI } from "../lib/ui"
+import { ChipBar, PAGE_BG, type ChipItem } from "./Kit"
+
+export const SEGMENT_LIST_STYLE = {
+  listStyle: "insetGroup" as const,
+  scrollContentBackground: "hidden" as const,
+}
+
+export function SegmentedTabShell({
+  title,
+  chips,
+  children,
+}: {
+  title: string
+  chips: any
+  children: any
+}) {
+  return (
+    <VStack
+      spacing={0}
+      frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+      background={PAGE_BG}
+      navigationTitle={Script.env === "home_screen" ? undefined : title}
+    >
+      <VStack
+        alignment="leading"
+        padding={{ horizontal: UI.pagePadding, top: 8, bottom: 6 }}
+        frame={{ maxWidth: "infinity", alignment: "leading" }}
+        fixedSize={{ horizontal: false, vertical: true }}
+      >
+        {chips}
+      </VStack>
+      {children}
+    </VStack>
+  )
+}
 
 const ROUTING_ITEMS: ChipItem<RoutingSegment>[] = [
   { id: "groups", title: "策略组", icon: "square.stack.3d.up" },

@@ -66,6 +66,7 @@ export type StoreState = {
   updatedAt: number | null
   error: string | null
   errorKind: SurgeApiErrorKind | null
+  speedError: string | null
   running: boolean
   speeds: { inSpeed: number; outSpeed: number }
   peakSpeeds: { inSpeed: number; outSpeed: number }
@@ -101,14 +102,7 @@ function readPrefs(): Prefs {
 
 export const SPEED_REFRESH_MS = 1000
 export const SPEED_HISTORY_SIZE = 60
-
-function emptySpeedHistory(now = Date.now()): SpeedPoint[] {
-  const out: SpeedPoint[] = []
-  for (let i = SPEED_HISTORY_SIZE; i >= 1; i--) {
-    out.push({ t: now - i * SPEED_REFRESH_MS, inSpeed: 0, outSpeed: 0 })
-  }
-  return out
-}
+export const SPEED_ERROR_THRESHOLD = 3
 
 function maxSpeedFromHistory(history: HistoryPoint[]): { inSpeed: number; outSpeed: number } {
   let inSpeed = 0
@@ -156,6 +150,7 @@ let state: StoreState = {
   updatedAt: null,
   error: null,
   errorKind: null,
+  speedError: null,
   running: false,
   speeds: { inSpeed: 0, outSpeed: 0 },
   peakSpeeds: maxSpeedFromHistory(bootHistory),
@@ -163,7 +158,7 @@ let state: StoreState = {
   rejectedRecent: 0,
   history: bootHistory,
   memLong: bootMemLong,
-  speedHistory: emptySpeedHistory(),
+  speedHistory: [],
   traffic: null,
   metricsAvailable: null,
   speedApiAvailable: null,
@@ -179,13 +174,15 @@ let speedTimer: ReturnType<typeof setTimeout> | null = null
 let tickCount = 0
 let started = false
 let trafficInFlight = false
+let consecutiveSpeedErrors = 0
 let authSuspended = false
 let connectionGeneration = 0
 let schedulerGeneration = 0
 
-function invalidateConnection() {
+function invalidateConnection(resetSpeedErrors = false) {
   connectionGeneration++
   trafficInFlight = false
+  if (resetSpeedErrors) consecutiveSpeedErrors = 0
 }
 
 function connectionIsCurrent(generation: number, activeId: string): boolean {
@@ -218,7 +215,7 @@ function patch(partial: Partial<StoreState>) {
 }
 
 function applyActive(instances: SurgeInstance[], activeId: string, extra?: Partial<StoreState>) {
-  invalidateConnection()
+  invalidateConnection(true)
   authSuspended = false
   if (instances.length === 0) {
     persistInstanceState([], "")
@@ -228,7 +225,7 @@ function applyActive(instances: SurgeInstance[], activeId: string, extra?: Parti
       config: instanceToConfig(EMPTY_INSTANCE),
       history: [],
       memLong: [],
-      speedHistory: emptySpeedHistory(),
+      speedHistory: [],
       peakSpeeds: { inSpeed: 0, outSpeed: 0 },
       samples: null,
       prevSamples: null,
@@ -238,6 +235,7 @@ function applyActive(instances: SurgeInstance[], activeId: string, extra?: Parti
       rejectedRecent: 0,
       error: null,
       errorKind: null,
+      speedError: null,
       running: false,
       updatedAt: null,
       metricsAvailable: null,
@@ -257,7 +255,7 @@ function applyActive(instances: SurgeInstance[], activeId: string, extra?: Parti
     config: instanceToConfig(inst),
     history,
     memLong,
-    speedHistory: emptySpeedHistory(),
+    speedHistory: [],
     peakSpeeds: maxSpeedFromHistory(history),
     samples: null,
     prevSamples: null,
@@ -267,6 +265,7 @@ function applyActive(instances: SurgeInstance[], activeId: string, extra?: Parti
     rejectedRecent: 0,
     error: null,
     errorKind: null,
+    speedError: null,
     running: false,
     updatedAt: null,
     metricsAvailable: null,
@@ -368,7 +367,7 @@ export function clearHistory() {
   patch({
     history: [],
     memLong: [],
-    speedHistory: emptySpeedHistory(),
+    speedHistory: [],
     peakSpeeds: { inSpeed: 0, outSpeed: 0 },
   })
 }
@@ -400,8 +399,8 @@ export function updateInstance(id: string, patchInst: Partial<SurgeInstance>, ke
     (key !== undefined && key !== previousKey)
   if (id === state.activeId) {
     const inst = findInstance(instances, id)!
-    if (connectionChanged) invalidateConnection()
-    patch(connectionChanged ? { instances, config: instanceToConfig(inst) } : { instances })
+    if (connectionChanged) invalidateConnection(true)
+    patch(connectionChanged ? { instances, config: instanceToConfig(inst), speedError: null } : { instances })
     if (connectionChanged) {
       authSuspended = false
       void connectActive()
@@ -533,11 +532,13 @@ async function tickTraffic() {
         }
         const inSpeed = speed.in
         const outSpeed = speed.out
+        consecutiveSpeedErrors = 0
         patch({
           traffic,
           speeds: { inSpeed, outSpeed },
           speedHistory: nextHistory,
           speedApiAvailable: true,
+          speedError: null,
           peakSpeeds: {
             inSpeed: Math.max(state.peakSpeeds.inSpeed, inSpeed),
             outSpeed: Math.max(state.peakSpeeds.outSpeed, outSpeed),
@@ -563,11 +564,13 @@ async function tickTraffic() {
     const nextHistory = state.speedHistory.slice()
     nextHistory.push({ t: now, inSpeed, outSpeed })
     while (nextHistory.length > SPEED_HISTORY_SIZE) nextHistory.shift()
+    consecutiveSpeedErrors = 0
     patch({
       traffic,
       speeds: { inSpeed, outSpeed },
       speedHistory: nextHistory,
       speedApiAvailable: false,
+      speedError: null,
       peakSpeeds: {
         inSpeed: Math.max(state.peakSpeeds.inSpeed, inSpeed),
         outSpeed: Math.max(state.peakSpeeds.outSpeed, outSpeed),
@@ -577,9 +580,13 @@ async function tickTraffic() {
     })
   } catch (e) {
     if (!connectionIsCurrent(generation, activeId)) return
+    consecutiveSpeedErrors++
     const kind = surgeApiErrorKind(e)
+    const message = surgeApiErrorMessage(e)
     if (!state.samples || kind === "auth") {
-      patch(connectionErrorState(e))
+      patch({ ...connectionErrorState(e), speedError: message })
+    } else if (consecutiveSpeedErrors >= SPEED_ERROR_THRESHOLD || state.speedError !== null) {
+      patch({ speedError: message })
     }
   } finally {
     if (connectionIsCurrent(generation, activeId)) trafficInFlight = false

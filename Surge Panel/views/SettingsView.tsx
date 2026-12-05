@@ -208,9 +208,11 @@ export function SettingsView() {
     try {
       if (diagnostics) {
         applyDiagnostics(await updateDiagnosticSettings(config, { "log-level": level }))
+        setEngineError(null)
         setActionMsg(`日志级别已切换为 ${level}（设备级设置，重启保留）`)
       } else {
         await setSurgeLogLevel(config, level)
+        setEngineError(null)
         setActionMsg(`日志级别已切换为 ${level}（兼容模式，立即生效）`)
       }
     } catch (e) {

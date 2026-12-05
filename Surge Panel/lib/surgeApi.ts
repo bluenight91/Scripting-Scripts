@@ -788,7 +788,7 @@ export type CaptureSession = {
   endDate?: number
   endReason?: string
   limits?: { time: number; size: number; requestCount: number }
-  filter?: CaptureFilter
+  filter?: Partial<CaptureFilter>
 }
 
 export type CaptureSessionRequest = SurgeRequest & {
@@ -872,8 +872,8 @@ export type SurgeModuleMeta = {
   path?: string
   description?: string | null
   category?: string | null
-  header: Record<string, string>
-  arguments: string[]
+  header?: Record<string, string> | null
+  arguments?: string[] | null
   "updated-at"?: number | null
   sections?: Record<string, number>
   "load-error"?: string
@@ -887,12 +887,19 @@ export type ModulesResponse = {
 
 export const getModules = (c: SurgeConfig) => get<ModulesResponse>(c, "/v1/modules")
 
-export const getModuleDetail = (c: SurgeConfig, name: string) =>
-  get<SurgeModuleMeta & { text: string }>(
+export async function getModuleDetail(c: SurgeConfig, name: string): Promise<SurgeModuleMeta & { text: string }> {
+  const r = await get<SurgeModuleMeta & { text?: string | null }>(
     c,
     `/v1/modules/detail?name=${encodeURIComponent(name)}`,
     "模块不存在或已移除"
   )
+  return {
+    ...r,
+    header: r.header && typeof r.header === "object" && !Array.isArray(r.header) ? r.header : {},
+    arguments: Array.isArray(r.arguments) ? r.arguments : [],
+    text: typeof r.text === "string" ? r.text : "",
+  }
+}
 
 export const setModule = (c: SurgeConfig, name: string, enabled: boolean) =>
   post<void>(c, "/v1/modules", { [name]: enabled })

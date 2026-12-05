@@ -3,7 +3,6 @@ import {
   HStack,
   List,
   NavigationLink,
-  Script,
   Section,
   Text,
   useEffect,
@@ -18,14 +17,14 @@ import {
   type CaptureSessionRequestsResponse,
 } from "../lib/surgeApi"
 import { formatBytes, formatRequestDateTime } from "../lib/metrics"
-import { nextCaptureOffset } from "../lib/apiModel"
+import { formatCaptureFilterSummary, nextCaptureOffset } from "../lib/apiModel"
 import { useStoreSelector } from "../lib/store"
 import { useTabAutoRefresh } from "../lib/liveCache"
 import { connectErrorText } from "../lib/ui"
 import { UnsupportedApiNotice } from "../components/ApiUnsupported"
 import { ConnectionsModePicker, RequestDetailView, RequestRow } from "../components/RequestRecord"
-import { ActivityChips } from "../components/SegmentChips"
-import { BARE_ROW, EmptyState, InfoRow, LIST_STYLE, SearchField, Tag } from "../components/Kit"
+import { SEGMENT_LIST_STYLE } from "../components/SegmentChips"
+import { EmptyState, InfoRow, LIST_STYLE, SearchField, Tag } from "../components/Kit"
 
 export function CaptureSessionsView() {
   const config = useStoreSelector((s) => s.config)
@@ -66,15 +65,10 @@ export function CaptureSessionsView() {
 
   return (
     <List
-      navigationTitle={Script.env === "home_screen" ? undefined : "捕获记录"}
       refreshable={async () => { await load() }}
-      {...LIST_STYLE}
+      frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+      {...SEGMENT_LIST_STYLE}
     >
-      <Section>
-        <VStack {...BARE_ROW}>
-          <ActivityChips />
-        </VStack>
-      </Section>
       <Section footer={<Text font={12}>已保存会话包含请求与正文。磁盘大小只在主动读取时统计；捕获限额请在 Surge App 或 CLI 中设置。</Text>}>
         <ConnectionsModePicker />
         {sessions && sessions.some((session) => session.size === undefined) ? (
@@ -196,7 +190,7 @@ function CaptureSessionRequestsView({ session }: { session: CaptureSession }) {
             value={`${session.limits.time || "不限"} 秒 / ${session.limits.requestCount || "不限"} 请求 / ${session.limits.size ? formatBytes(session.limits.size) : "不限"}`}
           />
         ) : null}
-        {session.filter ? <InfoRow label="捕获筛选" value={`${session.filter.type}${session.filter.keywords.length ? `：${session.filter.keywords.join(", ")}` : ""}`} /> : null}
+        <InfoRow label="捕获筛选" value={formatCaptureFilterSummary(session.filter)} />
       </Section>
 
       <Section>
