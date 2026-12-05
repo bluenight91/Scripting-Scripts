@@ -17,6 +17,7 @@ import { refreshNow, useStore } from "../lib/store"
 import { formatBytes, formatSpeed, formatSpeedParts, ifaceDisplayName, isDirectPolicy } from "../lib/metrics"
 import { DOWN_TONE, TONES, UI, UP_TONE } from "../lib/ui"
 import type { TrafficEntry } from "../lib/surgeApi"
+import { splitTrafficBytes } from "../lib/apiModel"
 
 const BAR_COLORS: [Color, Color][] = [
   ["#5E5CE6", "#64D2FF"],
@@ -30,7 +31,8 @@ type SortKey = "current" | "total" | "peak"
 
 function sortedEntries(
   rec: Record<string, TrafficEntry> | undefined,
-  by: SortKey
+  by: SortKey,
+  excludeTests = false
 ): [string, TrafficEntry][] {
   if (!rec) return []
   return Object.entries(rec).sort((a, b) => {
@@ -39,7 +41,9 @@ function sortedEntries(
         ? e.inCurrentSpeed + e.outCurrentSpeed
         : by === "peak"
           ? e.inMaxSpeed + e.outMaxSpeed
-          : e.in + e.out
+          : excludeTests
+            ? splitTrafficBytes(e).requests
+            : e.in + e.out
     return score(b[1]) - score(a[1])
   })
 }
@@ -73,12 +77,12 @@ export function TrafficView() {
   const [sortBy, setSortBy] = useState<SortKey>("current")
 
   const interfaces = sortedEntries(state.traffic?.interface, sortBy)
-  const connectors = sortedEntries(state.traffic?.connector, sortBy)
+  const connectors = sortedEntries(state.traffic?.connector, sortBy, true)
   const activeNodes = connectors.filter(
     ([, v]) => v.inCurrentSpeed + v.outCurrentSpeed > 0
   )
-  const ranked = sortedEntries(state.traffic?.connector, "total")
-    .map(([name, v]) => ({ name, total: v.in + v.out }))
+  const ranked = sortedEntries(state.traffic?.connector, "total", true)
+    .map(([name, v]) => ({ name, total: splitTrafficBytes(v).requests }))
     .filter((r) => r.total > 0)
     .slice(0, 10)
   const maxTotal = ranked.length > 0 ? ranked[0].total : 1
@@ -88,10 +92,12 @@ export function TrafficView() {
 
   let directBytes = 0
   let proxyBytes = 0
+  let testBytes = 0
   for (const [name, v] of connectors) {
-    const total = v.in + v.out
-    if (isDirectPolicy(name)) directBytes += total
-    else proxyBytes += total
+    const split = splitTrafficBytes(v)
+    testBytes += split.test
+    if (isDirectPolicy(name)) directBytes += split.requests
+    else proxyBytes += split.requests
   }
   const splitTotal = directBytes + proxyBytes
   const directRatio = splitTotal > 0 ? directBytes / splitTotal : 0
@@ -124,7 +130,10 @@ export function TrafficView() {
 
         {state.traffic ? (
           <Card>
-            <SectionHeader title="本次运行分流" caption={formatBytes(splitTotal)} />
+            <SectionHeader
+              title="本次运行分流"
+              caption={`请求 ${formatBytes(splitTotal)}${testBytes > 0 ? ` · 测速 ${formatBytes(testBytes)}` : ""}`}
+            />
             <SplitBar ratio={directRatio} empty={splitTotal === 0} />
             <HStack spacing={16}>
               <SplitLegend color={TONES.green.fg} label="直连" bytes={directBytes} pct={directPct} />
@@ -170,21 +179,26 @@ export function TrafficView() {
           {activeNodes.length === 0 ? (
             <EmptyState icon="pause.circle" title="当前没有节点在传输" />
           ) : (
-            activeNodes.map(([name, v]) => (
-              <HStack key={name} spacing={12}>
-                <IconBadge icon={isDirectPolicy(name) ? "arrow.right" : "globe"} tone={isDirectPolicy(name) ? "green" : "accent"} size={32} />
-                <VStack alignment="leading" spacing={2} frame={{ maxWidth: "infinity", alignment: "leading" }}>
-                  <Text font={15} fontWeight="semibold" lineLimit={1} minScaleFactor={0.7}>{name}</Text>
-                  <Text font={11} foregroundStyle="tertiaryLabel">{`累计 ${formatBytes(v.in + v.out)}`}</Text>
-                </VStack>
-                <SpeedPair down={v.inCurrentSpeed} up={v.outCurrentSpeed} />
-              </HStack>
-            ))
+            activeNodes.map(([name, v]) => {
+              const bytes = splitTrafficBytes(v)
+              return (
+                <HStack key={name} spacing={12}>
+                  <IconBadge icon={isDirectPolicy(name) ? "arrow.right" : "globe"} tone={isDirectPolicy(name) ? "green" : "accent"} size={32} />
+                  <VStack alignment="leading" spacing={2} frame={{ maxWidth: "infinity", alignment: "leading" }}>
+                    <Text font={15} fontWeight="semibold" lineLimit={1} minScaleFactor={0.7}>{name}</Text>
+                    <Text font={11} foregroundStyle="tertiaryLabel">
+                      {`请求 ${formatBytes(bytes.requests)}${bytes.test > 0 ? ` · 测速 ${formatBytes(bytes.test)}` : ""}`}
+                    </Text>
+                  </VStack>
+                  <SpeedPair down={v.inCurrentSpeed} up={v.outCurrentSpeed} />
+                </HStack>
+              )
+            })
           )}
         </Card>
 
         <Card spacing={14}>
-          <SectionHeader title="节点流量排行" caption="本次引擎运行累计" />
+          <SectionHeader title="节点流量排行" caption="本次引擎运行累计 · 不含测速" />
           {ranked.length === 0 ? (
             <EmptyState icon="chart.bar" title="暂无流量数据" />
           ) : (

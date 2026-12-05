@@ -1,6 +1,7 @@
-// Surge HTTP API 封装（端点文档：https://manual.nssurge.com/others/http-api.html）
+// Surge HTTP API 封装（端点文档：https://manual.nssurge.com/tools/http-api.html）
 import { fetch } from "scripting"
 import { hostForUrl } from "./connection"
+import { isUnknownPathBody, type SpeedSnapshot } from "./apiModel"
 import {
   buildPolicyLatencyScript,
   chunk,
@@ -14,6 +15,7 @@ import {
 } from "./metrics"
 
 export type { ExternalPolicy }
+export type { SpeedSnapshot } from "./apiModel"
 
 export type SurgeConfig = {
   protocol: "http" | "https"
@@ -38,6 +40,7 @@ export type SurgeApiErrorKind =
   | "tls"
   | "protocol"
   | "unsupported"
+  | "notFound"
   | "http"
   | "network"
 
@@ -62,6 +65,11 @@ export function surgeApiErrorKind(error: unknown): SurgeApiErrorKind {
 
 export function surgeApiErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+export function isUnsupportedApiError(error: unknown): boolean {
+  if (!(error instanceof SurgeApiError)) return false
+  return error.kind === "unsupported" || (error.status === 400 && isUnknownPathBody(error.body))
 }
 
 /** Scripting 的此选项只允许明文 HTTP，不会跳过 HTTPS 证书校验。 */
@@ -125,7 +133,8 @@ async function request<T>(
   method: "GET" | "POST",
   path: string,
   body?: unknown,
-  timeoutSec = 30
+  timeoutSec = 30,
+  notFoundMessage?: string
 ): Promise<T> {
   const res = await fetch(urlOf(c, path), {
     method,
@@ -142,7 +151,13 @@ async function request<T>(
   })
   if (!res.ok) {
     const body = await res.text().then((t: string) => t.trim().slice(0, 300)).catch(() => "")
+    if (res.status === 404 && notFoundMessage) {
+      throw new SurgeApiError("notFound", notFoundMessage, 404, body)
+    }
     if (res.status === 400) {
+      if (isUnknownPathBody(body)) {
+        throw new SurgeApiError("unsupported", "当前 Surge 不支持此端点（unknown path）", 400, body)
+      }
       const detail = badRequestDetail(body)
       if (detail) throw new SurgeApiError("http", detail, 400, body)
     }
@@ -159,8 +174,8 @@ async function request<T>(
   }
 }
 
-function get<T>(c: SurgeConfig, path: string): Promise<T> {
-  return request<T>(c, "GET", path)
+function get<T>(c: SurgeConfig, path: string, notFoundMessage?: string): Promise<T> {
+  return request<T>(c, "GET", path, undefined, 30, notFoundMessage)
 }
 function post<T>(c: SurgeConfig, path: string, body?: unknown, timeoutSec?: number): Promise<T> {
   return request<T>(c, "POST", path, body, timeoutSec)
@@ -283,8 +298,26 @@ export const getEvents = (c: SurgeConfig) => get<{ events: SurgeEvent[] }>(c, "/
 
 export const getPolicies = (c: SurgeConfig) => get<{ proxies: string[] }>(c, "/v1/policies")
 
+export async function getAvoidedPolicies(c: SurgeConfig): Promise<string[]> {
+  const r = await get<{ policies?: string[] }>(c, "/v1/policies/avoided")
+  return r.policies ?? []
+}
+
+export async function setPolicyAvoided(c: SurgeConfig, policyName: string, avoided: boolean): Promise<string[]> {
+  const r = await post<{ policies?: string[] }>(c, "/v1/policies/avoided", {
+    policy_name: policyName,
+    avoided,
+  })
+  return r.policies ?? []
+}
+
+export async function clearAvoidedPolicies(c: SurgeConfig): Promise<string[]> {
+  const r = await post<{ policies?: string[] }>(c, "/v1/policies/avoided", { clear: true })
+  return r.policies ?? []
+}
+
 /**
- * include_external=true（Surge TestFlight 新增）：额外返回 policy-path 外部策略组里的节点。
+ * include_external=true（iOS 6.0+ / Mac 6.11+）：额外返回 policy-path 外部策略组里的节点。
  * 旧版本忽略该参数，external 为 null，调用方按「不支持」处理即可。
  */
 export async function getPoliciesWithExternal(
@@ -444,6 +477,7 @@ export type TrafficEntry = {
   outCurrentSpeed: number
   inMaxSpeed: number
   outMaxSpeed: number
+  testBytes?: number
   lineHash?: string
 }
 
@@ -454,6 +488,8 @@ export type TrafficSnapshot = {
 }
 
 export const getTraffic = (c: SurgeConfig) => get<TrafficSnapshot>(c, "/v1/traffic")
+
+export const getTrafficSpeed = (c: SurgeConfig) => get<SpeedSnapshot>(c, "/v1/traffic/speed")
 
 // ---------- 规则 ----------
 
@@ -501,8 +537,84 @@ export const getPolicyDetail = (c: SurgeConfig, policyName: string) =>
 export const setLogLevel = (c: SurgeConfig, level: string) =>
   post<void>(c, "/v1/log/level", { level })
 
+export type DiagnosticSettings = {
+  "log-level": string
+  "log-file-size-limit": number
+  "debug-cpu-usage": boolean
+  "ponte-debug-notification": boolean
+}
+
+export const getDiagnosticSettings = (c: SurgeConfig) =>
+  get<DiagnosticSettings>(c, "/v1/diagnostic-settings")
+
+export const updateDiagnosticSettings = (c: SurgeConfig, patch: Partial<DiagnosticSettings>) =>
+  post<DiagnosticSettings>(c, "/v1/diagnostic-settings", patch)
+
 export const getCurrentProfile = (c: SurgeConfig, sensitive = false) =>
   get<{ profile?: string } | string>(c, `/v1/profiles/current?sensitive=${sensitive ? 1 : 0}`)
+
+export type ProfileSectionDescriptor = {
+  name: string
+  file?: string
+  editable: boolean
+  reason?: string
+  revision: string
+  lineCount?: number
+}
+
+export type ProfileSectionContent = {
+  content: string
+  revision: string
+  file?: string
+  editable: boolean
+  exists: boolean
+}
+
+type RawProfileSectionDescriptor = Omit<ProfileSectionDescriptor, "lineCount"> & {
+  lineCount?: number
+  lines?: number
+}
+
+export async function getProfileSections(c: SurgeConfig): Promise<ProfileSectionDescriptor[]> {
+  const r = await get<{ sections?: RawProfileSectionDescriptor[] }>(c, "/v1/profiles/sections")
+  return (r.sections ?? []).map((item) => {
+    const lineCount = item.lineCount ?? item.lines
+    return {
+      name: item.name,
+      ...(item.file !== undefined ? { file: item.file } : {}),
+      editable: item.editable === true,
+      ...(item.reason !== undefined ? { reason: item.reason } : {}),
+      revision: String(item.revision ?? ""),
+      ...(lineCount !== undefined ? { lineCount } : {}),
+    }
+  })
+}
+
+export async function getProfileSection(c: SurgeConfig, name: string): Promise<ProfileSectionContent> {
+  const r = await get<{
+    content: string
+    revision: string
+    file?: string
+    editable: boolean
+    exists: boolean
+  }>(c, `/v1/profiles/section?name=${encodeURIComponent(name)}`)
+  return {
+    content: r.content,
+    revision: String(r.revision ?? ""),
+    ...(r.file !== undefined ? { file: r.file } : {}),
+    editable: r.editable === true,
+    exists: r.exists !== false,
+  }
+}
+
+export const replaceProfileSection = (
+  c: SurgeConfig,
+  { name, content, revision }: { name: string; content: string; revision: string }
+) => post<{ changed: boolean; revision: string; file?: string }>(c, "/v1/profiles/section", {
+  name,
+  content,
+  revision,
+})
 
 export type ProfileLine =
   | { kind: "kv"; key: string; value: string }
@@ -553,7 +665,7 @@ export function formatProfileValue(value: string): string {
   return parts.join(",\n")
 }
 
-// [Proxy Group] 顺序要拉整份配置才能解析，代价高且只在配置重载时才会变。
+// [Proxy Group] 顺序优先只读分段，旧版回退到脱敏整份配置。
 // 缓存到内存：面板内重载配置会失效；Surge 侧改配置后可下拉刷新强制重取。
 let proxyGroupOrderCache: { key: string; order: string[] } | null = null
 
@@ -568,6 +680,14 @@ export function invalidateProfileCache() {
 export async function getProxyGroupOrder(c: SurgeConfig, force = false): Promise<string[]> {
   const key = configCacheKey(c)
   if (!force && proxyGroupOrderCache?.key === key) return proxyGroupOrderCache.order
+  try {
+    const section = await getProfileSection(c, "Proxy Group")
+    const order = parseProxyGroupOrder(`[Proxy Group]\n${section.content}`)
+    proxyGroupOrderCache = { key, order }
+    return order
+  } catch (e) {
+    if (!isUnsupportedApiError(e)) throw e
+  }
   const raw = await getCurrentProfile(c)
   const profile = typeof raw === "string" ? raw : (raw.profile ?? "")
   const order = parseProxyGroupOrder(profile)
@@ -627,8 +747,152 @@ export const getFeature = (c: SurgeConfig, f: FeatureKey) =>
 export const setFeature = (c: SurgeConfig, f: FeatureKey, enabled: boolean) =>
   post<void>(c, `/v1/features/${f}`, { enabled })
 
-export const getModules = (c: SurgeConfig) =>
-  get<{ available: string[]; enabled: string[] }>(c, "/v1/modules")
+export type CaptureScope = "in-memory" | "on-disk"
+export type CaptureFilterType = "off" | "with-keywords" | "without-keywords" | "pattern"
+
+export type CaptureFilter = {
+  httpOnly: boolean
+  hideCrashReporterRequests: boolean
+  hideAppleRequests: boolean
+  hideUDP: boolean
+  type: CaptureFilterType
+  keywords: string[]
+  disabledKeywords: string[]
+}
+
+export type CaptureFiltersResponse = {
+  active: CaptureScope
+  filters: Record<CaptureScope, CaptureFilter>
+}
+
+export type CaptureFilterUpdateResponse = {
+  scope: CaptureScope
+  active: boolean
+  filter: CaptureFilter
+}
+
+export const getCaptureFilters = (c: SurgeConfig) =>
+  get<CaptureFiltersResponse>(c, "/v1/capture/filters")
+
+export const updateCaptureFilter = (c: SurgeConfig, scope: CaptureScope, patch: Partial<CaptureFilter>) =>
+  post<CaptureFilterUpdateResponse>(c, "/v1/capture/filters", { scope, ...patch })
+
+export type CaptureSession = {
+  name: string
+  active: boolean
+  createdDate?: number
+  requestCount: number
+  size?: number
+  source?: string
+  startDate?: number
+  endDate?: number
+  endReason?: string
+  limits?: { time: number; size: number; requestCount: number }
+  filter?: CaptureFilter
+}
+
+export type CaptureSessionRequest = SurgeRequest & {
+  key: string
+  requestHeader?: string
+  responseHeader?: string
+  responseTrailer?: string
+}
+
+export type CaptureSessionRequestsResponse = {
+  session: string
+  active: boolean
+  total: number
+  matched?: number
+  offset: number
+  returned: number
+  requests: CaptureSessionRequest[]
+}
+
+export type CaptureBodyType = "request" | "response"
+
+export type CaptureBodyResponse = {
+  session: string
+  key: string
+  type: CaptureBodyType
+  length: number
+  offset: number
+  truncated: boolean
+  data: string
+}
+
+export async function getCaptureSessions(c: SurgeConfig, includeSize = false): Promise<CaptureSession[]> {
+  const r = await get<{ sessions?: CaptureSession[] }>(
+    c,
+    `/v1/capture/sessions${includeSize ? "?include_size=true" : ""}`
+  )
+  return r.sessions ?? []
+}
+
+export function getCaptureSessionRequests(
+  c: SurgeConfig,
+  { name, offset = 0, limit = 100, filter }: { name: string; offset?: number; limit?: number; filter?: string }
+): Promise<CaptureSessionRequestsResponse> {
+  const safeOffset = Number.isFinite(offset) ? Math.max(0, Math.floor(offset)) : 0
+  const safeLimit = Number.isFinite(limit) ? Math.min(500, Math.max(1, Math.floor(limit))) : 100
+  const query = [
+    `name=${encodeURIComponent(name)}`,
+    `offset=${safeOffset}`,
+    `limit=${safeLimit}`,
+    ...(filter ? [`filter=${encodeURIComponent(filter)}`] : []),
+  ].join("&")
+  return get<CaptureSessionRequestsResponse>(c, `/v1/capture/sessions/requests?${query}`)
+}
+
+export function getCaptureSessionBody(
+  c: SurgeConfig,
+  { name, key, type, offset, length = 524288 }: {
+    name: string
+    key: string
+    type: CaptureBodyType
+    offset: number
+    length?: number
+  }
+): Promise<CaptureBodyResponse> {
+  const safeOffset = Number.isFinite(offset) ? Math.max(0, Math.floor(offset)) : 0
+  const safeLength = Number.isFinite(length) ? Math.min(1048576, Math.max(1, Math.floor(length))) : 524288
+  const query = [
+    `name=${encodeURIComponent(name)}`,
+    `key=${encodeURIComponent(key)}`,
+    `type=${type}`,
+    `offset=${safeOffset}`,
+    `length=${safeLength}`,
+  ].join("&")
+  return get<CaptureBodyResponse>(c, `/v1/capture/sessions/data?${query}`)
+}
+
+export type SurgeModuleMeta = {
+  name: string
+  enabled: boolean
+  type: "internal" | "local" | "installed" | string
+  path?: string
+  description?: string | null
+  category?: string | null
+  header: Record<string, string>
+  arguments: string[]
+  "updated-at"?: number | null
+  sections?: Record<string, number>
+  "load-error"?: string
+}
+
+export type ModulesResponse = {
+  available: string[]
+  enabled: string[]
+  modules?: SurgeModuleMeta[]
+}
+
+export const getModules = (c: SurgeConfig) => get<ModulesResponse>(c, "/v1/modules")
+
+export const getModuleDetail = (c: SurgeConfig, name: string) =>
+  get<SurgeModuleMeta & { text: string }>(
+    c,
+    `/v1/modules/detail?name=${encodeURIComponent(name)}`,
+    "模块不存在或已移除"
+  )
 
 export const setModule = (c: SurgeConfig, name: string, enabled: boolean) =>
   post<void>(c, "/v1/modules", { [name]: enabled })

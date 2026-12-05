@@ -4,9 +4,9 @@
 
 点各脚本的「一键导入」即可在 Scripting 中导入；也可以在 Scripting 中直接填入脚本目录的 GitHub 链接（如 `https://github.com/bluenight91/Scripting-Scripts/tree/main/cf-observability`）。一键导入链接可用官方的 [import_scripts](https://www.scripting.fun/import_scripts) 页面生成。
 
-## Surge Panel 3.1
+## Surge Panel 3.2
 
-Surge HTTP API + Prometheus 监控面板。四个标签：仪表盘、分流、活动、设置，全新卡片式设计。支持多个实例（本机 / 网关）热切换，可挂到 Scripting 首页 Tab。3.1 起支持外部资源管理与 IP 归属查询（Surge iOS 5.23 / Mac 6.10，含 TestFlight 5.102）。
+Surge HTTP API + Prometheus 监控面板。四个标签：仪表盘、分流、活动、设置，支持多个实例（本机 / 网关）热切换，可挂到 Scripting 首页 Tab。3.2 起新增 Surge 60 秒速率历史、设备诊断、策略临时规避、模块详情、捕获筛选与已保存会话，以及带 revision 保护的配置分段编辑；旧版 Surge 继续使用回退路径。
 
 - 目录：[Surge Panel](./Surge%20Panel/)
 - [一键导入](https://www.scripting.fun/import_scripts/?urls=%5B%22https%3A%2F%2Fgithub.com%2Fbluenight91%2FScripting-Scripts%2Ftree%2Fmain%2FSurge%2520Panel%22%5D)

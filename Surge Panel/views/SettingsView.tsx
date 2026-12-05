@@ -19,11 +19,14 @@ import {
   evaluateScript,
   formatProfileValue,
   getCurrentProfile,
+  getDiagnosticSettings,
   getFeature,
   getModules,
   getOutboundGlobal,
   getOutboundMode,
+  getProfileSections,
   getRules,
+  isUnsupportedApiError,
   parseProfileSections,
   reloadProfile,
   setFeature,
@@ -32,10 +35,14 @@ import {
   setOutboundGlobal,
   setOutboundMode,
   stopEngine,
+  updateDiagnosticSettings,
   FEATURE_LABELS,
+  type DiagnosticSettings,
   type FeatureKey,
+  type ModulesResponse,
   type ProfileLine,
   type ProfileSection,
+  type ProfileSectionDescriptor,
 } from "../lib/surgeApi"
 import { displayHostPort, displayPrimaryAddrs, parsePrimaryAddresses } from "../lib/metrics"
 import { ChangelogView } from "../components/ReleaseNotesSheet"
@@ -43,8 +50,12 @@ import { clearHistory, needsSetup, savePrefs, useStoreSelector } from "../lib/st
 import { ScriptsView } from "./ScriptsView"
 import { InstancesView } from "./InstancesView"
 import { ExternalResourcesView } from "./ExternalResourcesView"
+import { DiagnosticSettingsView } from "./DiagnosticSettingsView"
+import { ModuleDetailView } from "./ModuleDetailView"
+import { CaptureFiltersView } from "./CaptureFiltersView"
+import { ProfileSectionEditor } from "./ProfileSectionEditor"
 import { ConnectionPill } from "../components/ConnectionStatus"
-import { IconBadge, LIST_STYLE, ListRow, Tag } from "../components/Kit"
+import { IconBadge, InfoRow, LIST_STYLE, ListRow, Tag } from "../components/Kit"
 import type { Tone } from "../lib/ui"
 
 const ENGINE_FEATURE_LABELS: Record<FeatureKey, string> = {
@@ -89,11 +100,34 @@ export function SettingsView() {
   const [engineError, setEngineError] = useState<string | null>(null)
 
   // 确认弹窗
-  const [confirm, setConfirm] = useState<null | "reload" | "stop" | "clearHistory">(null)
+  const [confirm, setConfirm] = useState<null | "reload" | "stop" | "clearHistory" | "capture">(null)
+  const [capturePending, setCapturePending] = useState<boolean | null>(null)
   const [actionMsg, setActionMsg] = useState<string | null>(null)
-  // 日志级别（API 无读取端点，仅展示默认；修改立即生效）
   const [logLevel, setLogLevel] = useState("notify")
+  const [diagnostics, setDiagnostics] = useState<DiagnosticSettings | null>(null)
+  const [diagnosticsUnsupported, setDiagnosticsUnsupported] = useState(false)
   const [localAddrs, setLocalAddrs] = useState<{ ipv4?: string; ipv6?: string }>({})
+
+  function applyDiagnostics(next: DiagnosticSettings) {
+    setDiagnostics(next)
+    setLogLevel(next["log-level"])
+  }
+
+  async function loadDiagnostics() {
+    if (needsSetup()) {
+      setDiagnostics(null)
+      setDiagnosticsUnsupported(false)
+      return
+    }
+    try {
+      applyDiagnostics(await getDiagnosticSettings(config))
+      setDiagnosticsUnsupported(false)
+    } catch (e) {
+      setDiagnostics(null)
+      if (isUnsupportedApiError(e)) setDiagnosticsUnsupported(true)
+      else setEngineError(String(e))
+    }
+  }
 
   async function loadEngineState() {
     if (needsSetup()) {
@@ -102,9 +136,12 @@ export function SettingsView() {
       setPolicyChoices([])
       setFeatures(null)
       setEngineError(null)
+      setDiagnostics(null)
+      setDiagnosticsUnsupported(false)
       setLocalAddrs({})
       return
     }
+    void loadDiagnostics()
     evaluateScript(config, "$done($network)", "generic", 3)
       .then((raw) => {
         setLocalAddrs(parsePrimaryAddresses(raw))
@@ -166,16 +203,29 @@ export function SettingsView() {
   }
 
   async function changeLogLevel(level: string) {
+    const previous = logLevel
     setLogLevel(level)
     try {
-      await setSurgeLogLevel(config, level)
-      setActionMsg(`日志级别已切换为 ${level}（仅当前会话有效）`)
+      if (diagnostics) {
+        applyDiagnostics(await updateDiagnosticSettings(config, { "log-level": level }))
+        setActionMsg(`日志级别已切换为 ${level}（设备级设置，重启保留）`)
+      } else {
+        await setSurgeLogLevel(config, level)
+        setActionMsg(`日志级别已切换为 ${level}（兼容模式，立即生效）`)
+      }
     } catch (e) {
+      setLogLevel(previous)
       setEngineError(String(e))
+      if (diagnostics) void loadDiagnostics()
     }
   }
 
   async function toggleFeature(k: FeatureKey, v: boolean) {
+    if (k === "capture") {
+      setCapturePending(v)
+      setConfirm("capture")
+      return
+    }
     setFeatures((f) => (f ? { ...f, [k]: v } : f))
     try {
       await setFeature(config, k, v)
@@ -198,9 +248,16 @@ export function SettingsView() {
       } else if (what === "clearHistory") {
         clearHistory()
         setActionMsg("采样历史已清空")
+      } else if (what === "capture" && capturePending !== null) {
+        const enabled = capturePending
+        await setFeature(config, "capture", enabled)
+        setFeatures((f) => (f ? { ...f, capture: enabled } : f))
+        setActionMsg(enabled ? "HTTP 捕获已开启" : "HTTP 捕获已关闭")
       }
     } catch (e) {
       setActionMsg(`操作失败：${e}`)
+    } finally {
+      setCapturePending(null)
     }
   }
 
@@ -215,21 +272,28 @@ export function SettingsView() {
       confirmationDialog={{
         isPresented: confirm !== null,
         onChanged: (v: boolean) => {
-          if (!v) setConfirm(null)
+          if (!v) {
+            setConfirm(null)
+            setCapturePending(null)
+          }
         },
         title:
           confirm === "reload"
             ? "重新加载配置？"
             : confirm === "stop"
               ? "停止 Surge 引擎？"
-              : "清空采样历史？",
+              : confirm === "capture"
+                ? capturePending ? "开启 HTTP 捕获？" : "关闭 HTTP 捕获？"
+                : "清空采样历史？",
         message:
-          confirm === "stop" ? (
+          confirm === "capture" ? (
+            <Text>开启或关闭都会断开现有连接。捕获会拖慢请求；HTTPS 正文依赖 CA 与解密，证书固定的 App 可能无法联网。</Text>
+          ) : confirm === "stop" ? (
             <Text>停止后需在 Surge 应用中手动重新启动引擎</Text>
           ) : undefined,
         actions: (
           <Button
-            title={confirm === "stop" ? "停止引擎" : "确认"}
+            title={confirm === "capture" ? capturePending ? "开启捕获" : "关闭捕获" : confirm === "stop" ? "停止引擎" : "确认"}
             role="destructive"
             action={runConfirmed}
           />
@@ -293,9 +357,19 @@ export function SettingsView() {
           <Text tag="warning">warning</Text>
           <Text tag="error">error（最少）</Text>
         </Picker>
+        {setup ? null : (
+          <NavigationLink destination={<DiagnosticSettingsView initial={diagnostics} onChanged={applyDiagnostics} />}>
+            <ListRow
+              icon="stethoscope"
+              tone="purple"
+              title="诊断设置"
+              subtitle={diagnosticsUnsupported ? "当前实例不支持，日志级别使用兼容模式" : diagnostics ? "设备级设置 · 重启保留" : "加载中…"}
+            />
+          </NavigationLink>
+        )}
       </Section>
 
-      <Section header={<Text>功能</Text>} footer={<Text font={13}>开关立即写入当前实例。模块页支持搜索；外部资源使用 Surge 5.23（TestFlight 5.102）新增的接口。</Text>}>
+      <Section header={<Text>功能</Text>} footer={<Text font={13}>开关立即写入当前实例；捕获会先确认。模块、外部资源与新端点按实际响应启用，旧版保留回退。</Text>}>
         {features === null ? (
           <Text font={14} foregroundStyle="secondaryLabel">
             {setup ? "连接实例后可切换功能" : engineError ? "功能开关不可用" : "加载功能开关…"}
@@ -306,6 +380,11 @@ export function SettingsView() {
               <ListRow icon={FEATURE_ICONS[k].icon} tone={FEATURE_ICONS[k].tone} title={ENGINE_FEATURE_LABELS[k]} />
             </Toggle>
           ))
+        )}
+        {setup ? null : (
+          <NavigationLink destination={<CaptureFiltersView />}>
+            <ListRow icon="line.3.horizontal.decrease.circle" tone="red" title="捕获筛选" subtitle="内存请求与磁盘捕获会话" />
+          </NavigationLink>
         )}
         {setup ? null : (
           <NavigationLink destination={<ModulesView />}>
@@ -327,7 +406,7 @@ export function SettingsView() {
 
       <Section
         header={<Text>面板</Text>}
-        footer={<Text font={13}>刷新间隔用于内存趋势与引擎指标；实时速率固定 1 秒采样（/v1/traffic）。仪表盘点按地址也可隐藏本机 IP，方便截图。</Text>}
+        footer={<Text font={13}>1 秒为实时档，Surge 速率接口本身为 1 Hz，不提供无意义的亚秒重复请求。间隔同时用于内存趋势、引擎指标和当前可见列表；新版 Surge 直接提供近 60 秒速率历史，旧版由面板每秒采样。仪表盘点按地址也可隐藏本机 IP。</Text>}
       >
         <Toggle value={prefs.autoRefresh} onChanged={(v: boolean) => savePrefs({ ...prefs, autoRefresh: v })}>
           <ListRow icon="arrow.clockwise" tone="green" title="自动刷新" />
@@ -335,8 +414,10 @@ export function SettingsView() {
         <Picker
           title="刷新间隔"
           value={String(prefs.intervalSec)}
-          onChanged={(v: string) => savePrefs({ ...prefs, intervalSec: Number(v) as 3 | 5 | 10 })}
+          onChanged={(v: string) => savePrefs({ ...prefs, intervalSec: Number(v) as 1 | 2 | 3 | 5 | 10 })}
         >
+          <Text tag="1">1 秒（实时）</Text>
+          <Text tag="2">2 秒</Text>
           <Text tag="3">3 秒</Text>
           <Text tag="5">5 秒</Text>
           <Text tag="10">10 秒</Text>
@@ -392,7 +473,7 @@ export function SettingsView() {
 
 function ModulesView() {
   const config = useStoreSelector((s) => s.config)
-  const [modules, setModules] = useState<{ available: string[]; enabled: string[] } | null>(null)
+  const [modules, setModules] = useState<ModulesResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState("")
 
@@ -420,6 +501,7 @@ function ModulesView() {
         ? {
             available: m.available,
             enabled: v ? [...m.enabled, name] : m.enabled.filter((x) => x !== name),
+            modules: m.modules,
           }
         : m
     )
@@ -434,7 +516,10 @@ function ModulesView() {
   const q = query.trim().toLowerCase()
   const available = modules?.available ?? []
   const enabled = modules?.enabled ?? []
-  const shown = q ? available.filter((name) => name.toLowerCase().includes(q)) : available
+  const metaFor = (name: string) => modules?.modules?.find((item) => item.name === name)
+  const shown = q
+    ? available.filter((name) => `${name} ${metaFor(name)?.description ?? ""}`.toLowerCase().includes(q))
+    : available
 
   return (
     <List
@@ -462,14 +547,29 @@ function ModulesView() {
         ) : shown.length === 0 ? (
           <Text foregroundStyle="secondaryLabel">{q ? "无匹配模块" : "无可用模块"}</Text>
         ) : (
-          shown.map((name) => (
-            <Toggle
-              key={name}
-              title={name}
-              value={enabled.includes(name)}
-              onChanged={(v: boolean) => toggleModule(name, v)}
-            />
-          ))
+          shown.map((name) => {
+            const meta = metaFor(name)
+            const subtitle = [
+              meta?.type ?? null,
+              meta?.header?.version ? `v${meta.header.version}` : null,
+              meta?.description ?? null,
+              meta?.["load-error"] ? `加载错误：${meta["load-error"]}` : null,
+            ].filter(Boolean).join(" · ")
+            return (
+              <VStack key={name} alignment="leading" spacing={4}>
+                <Toggle value={enabled.includes(name)} onChanged={(v: boolean) => toggleModule(name, v)}>
+                  <HStack spacing={8} frame={{ maxWidth: "infinity" }}>
+                    <VStack alignment="leading" spacing={2}>
+                      <Text font={16} lineLimit={2}>{name}</Text>
+                    </VStack>
+                    <Spacer />
+                    {meta ? <NavigationLink title="" accessibilityLabel="查看模块详情" destination={<ModuleDetailView name={name} />} /> : null}
+                  </HStack>
+                </Toggle>
+                {subtitle ? <Text font={12} foregroundStyle="secondaryLabel" lineLimit={2}>{subtitle}</Text> : null}
+              </VStack>
+            )
+          })
         )}
       </Section>
     </List>
@@ -528,14 +628,34 @@ function ProfileLineRow({ line }: { line: ProfileLine }) {
 function ProfileSectionView({
   section,
   initialQuery = "",
+  descriptor,
+  onChanged,
 }: {
   section: ProfileSection
   initialQuery?: string
+  descriptor?: ProfileSectionDescriptor
+  onChanged: () => void
 }) {
   const [query, setQuery] = useState(initialQuery)
+  const [confirmEdit, setConfirmEdit] = useState(false)
+  const [authorized, setAuthorized] = useState(false)
   const q = query.trim().toLowerCase()
   const shown = q ? section.lines.filter((line) => profileLineMatches(line, q)) : section.lines
   const title = section.name || "未命名"
+
+  if (authorized && descriptor) {
+    return (
+      <ProfileSectionEditor
+        name={descriptor.name}
+        reason={descriptor.reason}
+        onSaved={() => {
+          setAuthorized(false)
+          onChanged()
+        }}
+        onCancel={() => setAuthorized(false)}
+      />
+    )
+  }
 
   return (
     <List
@@ -547,7 +667,30 @@ function ProfileSectionView({
         prompt: "键 / 值",
         placement: "navigationBarDrawer",
       }}
+      confirmationDialog={{
+        isPresented: confirmEdit,
+        onChanged: setConfirmEdit,
+        title: "读取并编辑原始分段？",
+        message: <Text>原始内容可能包含密码和令牌。保存会替换整个分段，并使用 revision 防止覆盖其他修改。</Text>,
+        actions: <Button title="继续" action={() => {
+          setConfirmEdit(false)
+          setAuthorized(true)
+        }} />,
+      }}
     >
+      {descriptor ? (
+        <Section header={<Text>来源</Text>}>
+          <InfoRow label="文件" value={descriptor.file} mono />
+          <InfoRow label="可编辑" value={descriptor.editable ? "是" : "否"} />
+          <InfoRow label="revision" value={descriptor.revision} mono />
+          {descriptor.reason ? <InfoRow label="只读原因" value={descriptor.reason} /> : null}
+        </Section>
+      ) : null}
+      {descriptor?.editable ? (
+        <Section footer={<Text font={12}>只有继续后才会读取原始分段；当前页面仍保持脱敏浏览。</Text>}>
+          <Button title="编辑原始分段" systemImage="square.and.pencil" action={() => setConfirmEdit(true)} />
+        </Section>
+      ) : null}
       <Section header={<Text>{q ? `${shown.length} / ${section.lines.length} 行` : `${section.lines.length} 行`}</Text>}>
         {shown.length === 0 ? (
           <Text foregroundStyle="secondaryLabel">无匹配行</Text>
@@ -562,20 +705,45 @@ function ProfileSectionView({
 function ProfileView() {
   const config = useStoreSelector((s) => s.config)
   const [profile, setProfile] = useState<string | null>(null)
+  const [descriptors, setDescriptors] = useState<ProfileSectionDescriptor[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [sensitive, setSensitive] = useState(false)
   const [query, setQuery] = useState("")
 
+  async function loadProfile() {
+    try {
+      const r = await getCurrentProfile(config, sensitive)
+      setProfile(typeof r === "string" ? r : r.profile ?? "")
+      setError(null)
+    } catch (e) {
+      setError(String(e))
+    }
+  }
+
+  async function loadDescriptors() {
+    try {
+      setDescriptors(await getProfileSections(config))
+    } catch (e) {
+      if (isUnsupportedApiError(e)) setDescriptors([])
+      else setError(String(e))
+    }
+  }
+
+  function reload() {
+    void loadProfile()
+    void loadDescriptors()
+  }
+
   useEffect(() => {
     setProfile(null)
-    getCurrentProfile(config, sensitive)
-      .then((r) => setProfile(typeof r === "string" ? r : r.profile ?? ""))
-      .catch((e) => setError(String(e)))
+    setDescriptors(null)
+    reload()
   }, [config, sensitive])
 
   const sections = profile ? parseProfileSections(profile) : []
   const q = query.trim().toLowerCase()
   const shown = q ? sections.filter((sec) => profileSectionMatches(sec, q)) : sections
+  const descriptorFor = (section: ProfileSection) => descriptors?.find((item) => item.name === section.name)
 
   return (
     <List
@@ -589,7 +757,7 @@ function ProfileView() {
         placement: "navigationBarDrawer",
       }}
     >
-      <Section footer={<Text font={13}>显示敏感字段会再次向 Surge 拉取配置（含密码）。点按分段进入详情，避免一次画出整份配置。</Text>}>
+      <Section footer={<Text font={13}>显示敏感字段会再次向 Surge 拉取配置（含密码）。原始分段编辑需在详情中再次确认，保存使用 revision 防止并发覆盖。</Text>}>
         <Toggle title="显示敏感字段" value={sensitive} onChanged={setSensitive} />
       </Section>
       {error ? (
@@ -609,15 +777,25 @@ function ProfileView() {
           {shown.length === 0 ? (
             <Text foregroundStyle="secondaryLabel">无匹配分段</Text>
           ) : (
-            shown.map((sec, si) => (
-              <NavigationLink key={`${sec.name}-${si}`} destination={<ProfileSectionView section={sec} initialQuery={q} />}>
-                <HStack>
-                  <Text frame={{ maxWidth: "infinity", alignment: "leading" }}>{sec.name || "未命名"}</Text>
-                  <Spacer />
-                  <Text font={13} foregroundStyle="secondaryLabel">{`${sec.lines.length} 行`}</Text>
-                </HStack>
-              </NavigationLink>
-            ))
+            shown.map((sec, si) => {
+              const descriptor = descriptorFor(sec)
+              return (
+                <NavigationLink
+                  key={`${sec.name}-${si}`}
+                  destination={<ProfileSectionView section={sec} initialQuery={q} descriptor={descriptor} onChanged={reload} />}
+                >
+                  <HStack>
+                    <VStack alignment="leading" spacing={3} frame={{ maxWidth: "infinity", alignment: "leading" }}>
+                      <Text>{sec.name || "未命名"}</Text>
+                      {descriptor?.file ? <Text font={11} foregroundStyle="tertiaryLabel" lineLimit={1}>{descriptor.file}</Text> : null}
+                    </VStack>
+                    <Spacer />
+                    {descriptor && !descriptor.editable ? <Tag text="只读" tone="gray" /> : null}
+                    <Text font={13} foregroundStyle="secondaryLabel">{`${descriptor?.lineCount ?? sec.lines.length} 行`}</Text>
+                  </HStack>
+                </NavigationLink>
+              )
+            })
           )}
         </Section>
       )}

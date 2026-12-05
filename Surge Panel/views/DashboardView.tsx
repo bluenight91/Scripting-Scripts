@@ -87,6 +87,7 @@ export function DashboardView() {
   const [features, setFeatures] = useState<Record<FeatureKey, boolean> | null>(null)
   const [fakeIpCount, setFakeIpCount] = useState<number | null>(null)
   const [localAddrs, setLocalAddrs] = useState<{ ipv4?: string; ipv6?: string }>({})
+  const [capturePending, setCapturePending] = useState<boolean | null>(null)
 
   const mem = state.samples ? gaugeValue(state.samples, "surge_memory_bytes") : null
   const uptime = state.samples ? gaugeValue(state.samples, "surge_uptime_seconds") : null
@@ -166,7 +167,7 @@ export function DashboardView() {
     return () => clearInterval(id)
   }, [state.config, setup, dashboardVisible])
 
-  async function toggleFeature(k: FeatureKey, v: boolean) {
+  async function applyFeature(k: FeatureKey, v: boolean) {
     setFeatures((f) => (f ? { ...f, [k]: v } : f))
     try {
       await setFeature(state.config, k, v)
@@ -178,6 +179,21 @@ export function DashboardView() {
         // 保持乐观值
       }
     }
+  }
+
+  async function toggleFeature(k: FeatureKey, v: boolean) {
+    if (k === "capture") {
+      setCapturePending(v)
+      return
+    }
+    await applyFeature(k, v)
+  }
+
+  async function confirmCapture() {
+    if (capturePending === null) return
+    const enabled = capturePending
+    setCapturePending(null)
+    await applyFeature("capture", enabled)
   }
 
   async function reload() {
@@ -241,6 +257,21 @@ export function DashboardView() {
       axes="vertical"
       refreshable={reload}
       background={PAGE_BG}
+      confirmationDialog={{
+        isPresented: capturePending !== null,
+        onChanged: (visible: boolean) => {
+          if (!visible) setCapturePending(null)
+        },
+        title: capturePending ? "开启 HTTP 捕获？" : "关闭 HTTP 捕获？",
+        message: <Text>开启或关闭都会断开现有连接。捕获会拖慢请求；HTTPS 正文依赖 CA 与解密，证书固定的 App 可能无法联网。</Text>,
+        actions: (
+          <Button
+            title={capturePending ? "开启捕获" : "关闭捕获"}
+            role="destructive"
+            action={() => { void confirmCapture() }}
+          />
+        ),
+      }}
       sheet={{
         isPresented: showDiag || showInst,
         onChanged: (v: boolean) => {
@@ -348,7 +379,9 @@ export function DashboardView() {
               <HStack>
                 <Text font={13} fontWeight="semibold" foregroundStyle="rgba(255,255,255,0.85)">实时速率</Text>
                 <Spacer />
-                <Text font={11} foregroundStyle="rgba(255,255,255,0.7)">1 秒采样 · 近 1 分钟</Text>
+                <Text font={11} foregroundStyle="rgba(255,255,255,0.7)">
+                  {state.speedApiAvailable ? "Surge 历史 · 近 1 分钟" : "1 秒采样 · 近 1 分钟"}
+                </Text>
                 <Image systemName="chevron.right" font={10} foregroundStyle="rgba(255,255,255,0.7)" />
               </HStack>
               <HStack spacing={12} alignment="top">
@@ -365,7 +398,7 @@ export function DashboardView() {
                   peak={peakOut > 0 ? formatSpeedParts(peakOut) : null}
                 />
               </HStack>
-              {state.traffic && speedMarks.length >= 4 ? (
+              {speedMarks.length >= 4 ? (
                 <Chart
                   frame={{ height: 84 }}
                   chartYScale={{ domain: { from: 0, to: speedYMax }, type: "linear" }}
