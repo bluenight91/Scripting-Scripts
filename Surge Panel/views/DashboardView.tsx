@@ -348,7 +348,9 @@ export function DashboardView() {
               <HStack>
                 <Text font={13} fontWeight="semibold" foregroundStyle="rgba(255,255,255,0.85)">实时速率</Text>
                 <Spacer />
-                <Text font={11} foregroundStyle="rgba(255,255,255,0.7)">1 秒采样 · 近 1 分钟</Text>
+                <Text font={11} foregroundStyle="rgba(255,255,255,0.7)">
+                  {state.speedApiAvailable ? "Surge 历史 · 近 1 分钟" : "1 秒采样 · 近 1 分钟"}
+                </Text>
                 <Image systemName="chevron.right" font={10} foregroundStyle="rgba(255,255,255,0.7)" />
               </HStack>
               <HStack spacing={12} alignment="top">
@@ -365,7 +367,7 @@ export function DashboardView() {
                   peak={peakOut > 0 ? formatSpeedParts(peakOut) : null}
                 />
               </HStack>
-              {state.traffic && speedMarks.length >= 4 ? (
+              {speedMarks.length >= 4 ? (
                 <Chart
                   frame={{ height: 84 }}
                   chartYScale={{ domain: { from: 0, to: speedYMax }, type: "linear" }}

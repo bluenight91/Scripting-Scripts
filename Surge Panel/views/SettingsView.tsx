@@ -327,7 +327,7 @@ export function SettingsView() {
 
       <Section
         header={<Text>面板</Text>}
-        footer={<Text font={13}>刷新间隔用于内存趋势与引擎指标；实时速率固定 1 秒采样（/v1/traffic）。仪表盘点按地址也可隐藏本机 IP，方便截图。</Text>}
+        footer={<Text font={13}>刷新间隔用于内存趋势与引擎指标；新版 Surge 直接提供近 60 秒速率历史（/v1/traffic/speed），旧版回退为面板每秒采样（/v1/traffic）。仪表盘点按地址也可隐藏本机 IP，方便截图。</Text>}
       >
         <Toggle value={prefs.autoRefresh} onChanged={(v: boolean) => savePrefs({ ...prefs, autoRefresh: v })}>
           <ListRow icon="arrow.clockwise" tone="green" title="自动刷新" />

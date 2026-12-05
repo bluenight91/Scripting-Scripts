@@ -4,6 +4,8 @@ import {
   fetchOverviewSamples,
   getRecentRequests,
   getTraffic,
+  getTrafficSpeed,
+  isUnsupportedApiError,
   surgeApiErrorKind,
   surgeApiErrorMessage,
   type SurgeConfig,
@@ -26,16 +28,13 @@ import {
   EMPTY_INSTANCE,
   type SurgeInstance,
 } from "./instances"
+import { speedHistoryFromSnapshot, type SpeedPoint } from "./apiModel"
+
+export type { SpeedPoint } from "./apiModel"
 
 export type HistoryPoint = {
   t: number
   mem: number
-  inSpeed: number
-  outSpeed: number
-}
-
-export type SpeedPoint = {
-  t: number
   inSpeed: number
   outSpeed: number
 }
@@ -78,6 +77,8 @@ export type StoreState = {
   traffic: TrafficSnapshot | null
   /** null=未知；true=有 /metrics；false=商店版等无该端点，仪表盘走 HTTP API 回退 */
   metricsAvailable: boolean | null
+  /** null=未知；true=使用 /traffic/speed；false=旧版 /traffic 聚合回退 */
+  speedApiAvailable: boolean | null
   routingSegment: RoutingSegment
   activitySegment: ActivitySegment
   connectionsMode: ConnectionsMode
@@ -165,6 +166,7 @@ let state: StoreState = {
   speedHistory: emptySpeedHistory(),
   traffic: null,
   metricsAvailable: null,
+  speedApiAvailable: null,
   routingSegment: "groups",
   activitySegment: "traffic",
   connectionsMode: "active",
@@ -239,6 +241,7 @@ function applyActive(instances: SurgeInstance[], activeId: string, extra?: Parti
       running: false,
       updatedAt: null,
       metricsAvailable: null,
+      speedApiAvailable: null,
       ...extra,
     })
     return
@@ -267,6 +270,7 @@ function applyActive(instances: SurgeInstance[], activeId: string, extra?: Parti
     running: false,
     updatedAt: null,
     metricsAvailable: null,
+    speedApiAvailable: null,
     ...extra,
   })
 }
@@ -515,6 +519,39 @@ async function tickTraffic() {
   trafficInFlight = true
   const t0 = Date.now()
   try {
+    if (state.speedApiAvailable !== false) {
+      try {
+        const speed = await getTrafficSpeed(config)
+        if (!connectionIsCurrent(generation, activeId)) return
+        const now = Date.now()
+        const nextHistory = speedHistoryFromSnapshot(speed, now)
+        let traffic = state.traffic
+        const detailsVisible = state.visibleTab === "activity" && state.activitySegment === "traffic"
+        if (detailsVisible) {
+          traffic = await getTraffic(config)
+          if (!connectionIsCurrent(generation, activeId)) return
+        }
+        const inSpeed = speed.in
+        const outSpeed = speed.out
+        patch({
+          traffic,
+          speeds: { inSpeed, outSpeed },
+          speedHistory: nextHistory,
+          speedApiAvailable: true,
+          peakSpeeds: {
+            inSpeed: Math.max(state.peakSpeeds.inSpeed, inSpeed),
+            outSpeed: Math.max(state.peakSpeeds.outSpeed, outSpeed),
+          },
+          running: true,
+          updatedAt: now,
+        })
+        return Date.now() - t0
+      } catch (e) {
+        if (!connectionIsCurrent(generation, activeId)) return
+        if (!isUnsupportedApiError(e)) throw e
+      }
+    }
+
     const traffic = await getTraffic(config)
     if (!connectionIsCurrent(generation, activeId)) return
     const source =
@@ -530,6 +567,7 @@ async function tickTraffic() {
       traffic,
       speeds: { inSpeed, outSpeed },
       speedHistory: nextHistory,
+      speedApiAvailable: false,
       peakSpeeds: {
         inSpeed: Math.max(state.peakSpeeds.inSpeed, inSpeed),
         outSpeed: Math.max(state.peakSpeeds.outSpeed, outSpeed),
@@ -703,6 +741,7 @@ export async function refreshNow() {
   const activeId = state.activeId
   authSuspended = false
   if (state.metricsAvailable === false) patch({ metricsAvailable: null })
+  if (state.speedApiAvailable === false) patch({ speedApiAvailable: null })
   await Promise.all([tick(), tickTraffic()])
   if (
     started &&

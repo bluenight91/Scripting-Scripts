@@ -1,7 +1,7 @@
 // Surge HTTP API 封装（端点文档：https://manual.nssurge.com/others/http-api.html）
 import { fetch } from "scripting"
 import { hostForUrl } from "./connection"
-import { isUnknownPathBody } from "./apiModel"
+import { isUnknownPathBody, type SpeedSnapshot } from "./apiModel"
 import {
   buildPolicyLatencyScript,
   chunk,
@@ -15,6 +15,7 @@ import {
 } from "./metrics"
 
 export type { ExternalPolicy }
+export type { SpeedSnapshot } from "./apiModel"
 
 export type SurgeConfig = {
   protocol: "http" | "https"
@@ -453,6 +454,7 @@ export type TrafficEntry = {
   outCurrentSpeed: number
   inMaxSpeed: number
   outMaxSpeed: number
+  testBytes?: number
   lineHash?: string
 }
 
@@ -463,6 +465,8 @@ export type TrafficSnapshot = {
 }
 
 export const getTraffic = (c: SurgeConfig) => get<TrafficSnapshot>(c, "/v1/traffic")
+
+export const getTrafficSpeed = (c: SurgeConfig) => get<SpeedSnapshot>(c, "/v1/traffic/speed")
 
 // ---------- 规则 ----------
 
