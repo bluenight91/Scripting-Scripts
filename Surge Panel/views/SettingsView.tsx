@@ -555,14 +555,15 @@ function ModulesView() {
             ].filter(Boolean).join(" · ")
             return (
               <VStack key={name} alignment="leading" spacing={4}>
-                <HStack spacing={8}>
-                  <Toggle
-                    title={name}
-                    value={enabled.includes(name)}
-                    onChanged={(v: boolean) => toggleModule(name, v)}
-                  />
-                  {meta ? <NavigationLink title="详情" destination={<ModuleDetailView name={name} />} /> : null}
-                </HStack>
+                <Toggle value={enabled.includes(name)} onChanged={(v: boolean) => toggleModule(name, v)}>
+                  <HStack spacing={8} frame={{ maxWidth: "infinity" }}>
+                    <VStack alignment="leading" spacing={2}>
+                      <Text font={16} lineLimit={2}>{name}</Text>
+                    </VStack>
+                    <Spacer />
+                    {meta ? <NavigationLink title="详情" destination={<ModuleDetailView name={name} />} /> : null}
+                  </HStack>
+                </Toggle>
                 {subtitle ? <Text font={12} foregroundStyle="secondaryLabel" lineLimit={2}>{subtitle}</Text> : null}
               </VStack>
             )

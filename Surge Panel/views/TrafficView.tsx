@@ -2,8 +2,9 @@
 import {
   HStack,
   Image,
+  List,
   Picker,
-  ScrollView,
+  Script,
   Spacer,
   Text,
   useState,
@@ -11,7 +12,7 @@ import {
   type Color,
 } from "scripting"
 import { GradientBar } from "../components/GradientBar"
-import { Card, EmptyState, IconBadge, MetricTile, PAGE_BG, SectionHeader } from "../components/Kit"
+import { BARE_ROW, Card, EmptyState, IconBadge, LIST_STYLE, MetricTile, SectionHeader } from "../components/Kit"
 import { ActivityChips } from "../components/SegmentChips"
 import { refreshNow, useStore } from "../lib/store"
 import { formatBytes, formatSpeed, formatSpeedParts, ifaceDisplayName, isDirectPolicy } from "../lib/metrics"
@@ -105,10 +106,17 @@ export function TrafficView() {
   const proxyPct = splitTotal > 0 ? 100 - directPct : 0
 
   return (
-    <ScrollView axes="vertical" refreshable={async () => { await refreshNow() }} background={PAGE_BG}>
+    <List
+      navigationTitle={Script.env === "home_screen" ? undefined : "活动"}
+      refreshable={async () => { await refreshNow() }}
+      {...LIST_STYLE}
+    >
+      <Section>
+        <VStack {...BARE_ROW}>
+          <ActivityChips />
+        </VStack>
+      </Section>
       <VStack alignment="leading" spacing={UI.pageSpacing} padding={{ horizontal: UI.pagePadding, top: 8, bottom: 28 }}>
-        <ActivityChips />
-
         <HStack spacing={10}>
           <MetricTile
             icon="arrow.down"
@@ -215,7 +223,7 @@ export function TrafficView() {
           )}
         </Card>
       </VStack>
-    </ScrollView>
+    </List>
   )
 }
 
