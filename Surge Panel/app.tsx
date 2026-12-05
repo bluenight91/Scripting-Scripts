@@ -16,7 +16,8 @@ import {
   useObservable,
   VStack,
 } from "scripting"
-import { startPolling, stopPolling, registerTabJump, setVisibleTab, TAB_ORDER, type TabId } from "./lib/store"
+import { startPolling, stopPolling, registerTabJump, setVisibleTab, useStoreSelector, TAB_ORDER, type TabId } from "./lib/store"
+import { instanceViewKey } from "./lib/apiModel"
 import { TONES } from "./lib/ui"
 import { useMarkdownReleaseNotesSheet } from "./components/ReleaseNotesSheet"
 import { ConnectionPill } from "./components/ConnectionStatus"
@@ -33,16 +34,16 @@ const TABS: Record<TabId, { title: string; icon: string }> = {
   settings: { title: "设置", icon: "gearshape" },
 }
 
-function tabContent(tab: TabId) {
+function tabContent(tab: TabId, instanceKey: string) {
   switch (tab) {
     case "dashboard":
-      return <DashboardView />
+      return <DashboardView key={instanceKey} />
     case "routing":
-      return <RoutingView />
+      return <RoutingView key={instanceKey} />
     case "activity":
-      return <ActivityView />
+      return <ActivityView key={instanceKey} />
     case "settings":
-      return <SettingsView />
+      return <SettingsView key={instanceKey} />
   }
 }
 
@@ -50,6 +51,7 @@ export function SurgePanelApp() {
   const dismiss = Navigation.useDismiss()
   // TabView 以序号驱动；业务侧只用 TabId，经 TAB_ORDER 换算
   const selection = useObservable<number>(0)
+  const instanceKey = useStoreSelector((s) => instanceViewKey(s.activeId, s.config))
   // 首页 Tab 环境（Scripting App 首页承载）：改用顶部分段选择器，避免与 App 底栏叠出双层标签栏
   const isHome = Script.env === "home_screen"
   const releaseNotes = useMarkdownReleaseNotesSheet({
@@ -109,7 +111,7 @@ export function SurgePanelApp() {
           >
             {TAB_ORDER.map((id, i) => (
               <Tab key={id} title={TABS[id].title} value={i}>
-                {tabContent(id)}
+                {tabContent(id, instanceKey)}
               </Tab>
             ))}
           </TabView>
@@ -168,7 +170,7 @@ export function SurgePanelApp() {
       >
         {TAB_ORDER.map((id, i) => (
           <Tab key={id} title={TABS[id].title} systemImage={TABS[id].icon} value={i}>
-            {tabContent(id)}
+            {tabContent(id, instanceKey)}
           </Tab>
         ))}
       </TabView>

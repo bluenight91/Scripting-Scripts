@@ -4,18 +4,11 @@ import {
   type CaptureBodyResponse,
   type CaptureBodyType,
 } from "../lib/surgeApi"
-import { contentEncodingFromHeaders } from "../lib/apiModel"
+import { buildBodyPreview, contentEncodingFromHeaders, type BodyPreview } from "../lib/apiModel"
 import { useStoreSelector } from "../lib/store"
 import { InfoRow, Tag } from "./Kit"
 
 const PAGE_BYTES = 524288
-
-type Preview = {
-  kind: "text" | "hex"
-  content: string
-  encoding: string
-  receivedBytes: number
-}
 
 export function CaptureBodyView({
   sessionName,
@@ -32,7 +25,7 @@ export function CaptureBodyView({
   const [generation] = useState({ current: 0 })
   const [type, setType] = useState<CaptureBodyType>("response")
   const [page, setPage] = useState<CaptureBodyResponse | null>(null)
-  const [preview, setPreview] = useState<Preview | null>(null)
+  const [preview, setPreview] = useState<BodyPreview | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -54,33 +47,12 @@ export function CaptureBodyView({
       if (!decoded) throw new Error("正文 Base64 解码失败")
       const encoding = contentEncodingFromHeaders(kind === "request" ? requestHeader : responseHeader)
       const receivedBytes = decoded.size
-      let nextPreview: Preview
-      if (encoding === "identity") {
-        const text = decoded.toRawString("utf-8")
-        if (text !== null) {
-          nextPreview = {
-            kind: "text",
-            content: text,
-            encoding,
-            receivedBytes,
-          }
-        } else {
-          nextPreview = {
-            kind: "hex",
-            content: decoded.toHexString(),
-            encoding,
-            receivedBytes,
-          }
-        }
-      } else {
-        nextPreview = {
-          kind: "hex",
-          content: decoded.slice(0, HEX_PREVIEW_BYTES).toHexString(),
-          encoding,
-          receivedBytes,
-          renderTruncated: receivedBytes > HEX_PREVIEW_BYTES,
-        }
-      }
+      const nextPreview = buildBodyPreview({
+        encoding,
+        utf8Text: encoding === "identity" ? decoded.toRawString("utf-8") : null,
+        hex: decoded.toHexString(),
+        receivedBytes,
+      })
       if (id !== generation.current) return
       setPage(response)
       setPreview(nextPreview)

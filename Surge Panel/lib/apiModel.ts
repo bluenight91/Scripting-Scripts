@@ -81,6 +81,31 @@ export function contentEncodingFromHeaders(headers?: string): string {
   return match?.[1]?.trim().toLowerCase() || "identity"
 }
 
+export function instanceViewKey(
+  activeId: string,
+  config: { protocol: "http" | "https"; host: string; port: string }
+): string {
+  return [activeId, config.protocol, config.host.trim(), config.port.trim()].join("|")
+}
+
+export type BodyPreview = {
+  kind: "text" | "hex"
+  content: string
+  encoding: string
+  receivedBytes: number
+}
+
+export function buildBodyPreview(args: {
+  encoding: string
+  utf8Text: string | null
+  hex: string
+  receivedBytes: number
+}): BodyPreview {
+  return args.encoding === "identity" && args.utf8Text !== null
+    ? { kind: "text", content: args.utf8Text, encoding: args.encoding, receivedBytes: args.receivedBytes }
+    : { kind: "hex", content: args.hex, encoding: args.encoding, receivedBytes: args.receivedBytes }
+}
+
 export function nextCaptureOffset(page: {
   offset: number
   returned: number

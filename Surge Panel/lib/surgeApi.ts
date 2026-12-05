@@ -40,6 +40,7 @@ export type SurgeApiErrorKind =
   | "tls"
   | "protocol"
   | "unsupported"
+  | "notFound"
   | "http"
   | "network"
 
@@ -132,7 +133,8 @@ async function request<T>(
   method: "GET" | "POST",
   path: string,
   body?: unknown,
-  timeoutSec = 30
+  timeoutSec = 30,
+  notFoundMessage?: string
 ): Promise<T> {
   const res = await fetch(urlOf(c, path), {
     method,
@@ -149,6 +151,9 @@ async function request<T>(
   })
   if (!res.ok) {
     const body = await res.text().then((t: string) => t.trim().slice(0, 300)).catch(() => "")
+    if (res.status === 404 && notFoundMessage) {
+      throw new SurgeApiError("notFound", notFoundMessage, 404, body)
+    }
     if (res.status === 400) {
       if (isUnknownPathBody(body)) {
         throw new SurgeApiError("unsupported", "当前 Surge 不支持此端点（unknown path）", 400, body)
@@ -169,8 +174,8 @@ async function request<T>(
   }
 }
 
-function get<T>(c: SurgeConfig, path: string): Promise<T> {
-  return request<T>(c, "GET", path)
+function get<T>(c: SurgeConfig, path: string, notFoundMessage?: string): Promise<T> {
+  return request<T>(c, "GET", path, undefined, 30, notFoundMessage)
 }
 function post<T>(c: SurgeConfig, path: string, body?: unknown, timeoutSec?: number): Promise<T> {
   return request<T>(c, "POST", path, body, timeoutSec)
@@ -883,7 +888,11 @@ export type ModulesResponse = {
 export const getModules = (c: SurgeConfig) => get<ModulesResponse>(c, "/v1/modules")
 
 export const getModuleDetail = (c: SurgeConfig, name: string) =>
-  get<SurgeModuleMeta & { text: string }>(c, `/v1/modules/detail?name=${encodeURIComponent(name)}`)
+  get<SurgeModuleMeta & { text: string }>(
+    c,
+    `/v1/modules/detail?name=${encodeURIComponent(name)}`,
+    "模块不存在或已移除"
+  )
 
 export const setModule = (c: SurgeConfig, name: string, enabled: boolean) =>
   post<void>(c, "/v1/modules", { [name]: enabled })
