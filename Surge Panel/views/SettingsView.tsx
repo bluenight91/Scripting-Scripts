@@ -3,6 +3,7 @@ import {
   Button,
   HStack,
   List,
+  Menu,
   Navigation,
   NavigationLink,
   Picker,
@@ -14,6 +15,7 @@ import {
   useEffect,
   useState,
   VStack,
+  Widget,
 } from "scripting"
 import {
   evaluateScript,
@@ -47,6 +49,7 @@ import {
 import { displayHostPort, displayPrimaryAddrs, parsePrimaryAddresses } from "../lib/metrics"
 import { ChangelogView } from "../components/ReleaseNotesSheet"
 import { clearHistory, needsSetup, savePrefs, useStoreSelector } from "../lib/store"
+import { loadWidgetPrefs, safeReloadWidgets, saveWidgetPrefs } from "../lib/widgetData"
 import { ScriptsView } from "./ScriptsView"
 import { InstancesView } from "./InstancesView"
 import { ExternalResourcesView } from "./ExternalResourcesView"
@@ -107,6 +110,8 @@ export function SettingsView() {
   const [diagnostics, setDiagnostics] = useState<DiagnosticSettings | null>(null)
   const [diagnosticsUnsupported, setDiagnosticsUnsupported] = useState(false)
   const [localAddrs, setLocalAddrs] = useState<{ ipv4?: string; ipv6?: string }>({})
+  const [widgetPrefs, setWidgetPrefs] = useState(() => loadWidgetPrefs())
+  const [widgetMsg, setWidgetMsg] = useState<string | null>(null)
 
   function applyDiagnostics(next: DiagnosticSettings) {
     setDiagnostics(next)
@@ -184,6 +189,7 @@ export function SettingsView() {
     setOutbound(mode)
     try {
       await setOutboundMode(config, mode)
+      safeReloadWidgets()
       if (mode === "proxy") {
         getOutboundGlobal(config).then((r) => setGlobalPolicy(r.policy)).catch(() => {})
         getRules(config).then((r) => setPolicyChoices(r["available-policies"] ?? [])).catch(() => {})
@@ -231,6 +237,7 @@ export function SettingsView() {
     setFeatures((f) => (f ? { ...f, [k]: v } : f))
     try {
       await setFeature(config, k, v)
+      safeReloadWidgets()
     } catch (e) {
       setEngineError(String(e))
       loadEngineState()
@@ -253,6 +260,7 @@ export function SettingsView() {
       } else if (what === "capture" && capturePending !== null) {
         const enabled = capturePending
         await setFeature(config, "capture", enabled)
+        safeReloadWidgets()
         setFeatures((f) => (f ? { ...f, capture: enabled } : f))
         setActionMsg(enabled ? "HTTP 捕获已开启" : "HTTP 捕获已关闭")
       }
@@ -266,6 +274,16 @@ export function SettingsView() {
   const instanceAddrNote = displayPrimaryAddrs(localAddrs, prefs.hideAddresses)
   const setup = needsSetup()
   const activeName = instances.find((i) => i.id === activeId)?.name
+  const defaultWidgetId = instances.some((i) => i.id === widgetPrefs.defaultInstanceId)
+    ? widgetPrefs.defaultInstanceId
+    : ""
+
+  function changeWidgetDefaultInstance(id: string) {
+    const next = { ...widgetPrefs, defaultInstanceId: id }
+    setWidgetPrefs(next)
+    saveWidgetPrefs(next)
+    safeReloadWidgets()
+  }
 
   return (
     <List
@@ -436,6 +454,67 @@ export function SettingsView() {
         <Toggle value={prefs.hideAddresses} onChanged={(v: boolean) => savePrefs({ ...prefs, hideAddresses: v })}>
           <ListRow icon="eye.slash.fill" tone="gray" title="隐藏地址" />
         </Toggle>
+      </Section>
+
+      <Section
+        header={<Text>小组件</Text>}
+        footer={
+          <Text font={13}>
+            添加桌面或锁屏小组件时，长按编辑 Parameter 可填入实例名（或「实例名|策略组1,策略组2」）单独覆盖默认实例与中/大号组件展示的策略组。
+          </Text>
+        }
+      >
+        <Picker title="默认实例" value={defaultWidgetId} onChanged={changeWidgetDefaultInstance}>
+          <Text tag="">跟随当前实例</Text>
+          {instances.map((i) => (
+            <Text key={i.id} tag={i.id}>{i.name}</Text>
+          ))}
+        </Picker>
+        <Menu
+          label={
+            <ListRow
+              icon="rectangle.3.group.fill"
+              tone="blue"
+              title="预览小组件"
+              subtitle="小号 / 中号 / 大号 / 超大号"
+            />
+          }
+        >
+          <Button
+            title="小号（2×2）"
+            systemImage="square"
+            action={() => { void Widget.preview({ family: "systemSmall" }) }}
+          />
+          <Button
+            title="中号（4×2）"
+            systemImage="rectangle"
+            action={() => { void Widget.preview({ family: "systemMedium" }) }}
+          />
+          <Button
+            title="大号（4×4）"
+            systemImage="square.grid.2x2"
+            action={() => { void Widget.preview({ family: "systemLarge" }) }}
+          />
+          <Button
+            title="超大号（竖屏）"
+            systemImage="rectangle.portrait"
+            action={() => { void Widget.preview({ family: "systemExtraLargePortrait" }) }}
+          />
+        </Menu>
+        <Button
+          action={() => {
+            safeReloadWidgets()
+            setWidgetMsg("已请求系统刷新小组件")
+          }}
+        >
+          <ListRow
+            icon="arrow.clockwise"
+            tone="green"
+            title="立即刷新小组件"
+            subtitle={widgetMsg ?? undefined}
+            titleColor="label"
+          />
+        </Button>
       </Section>
 
       <Section header={<Text>关于</Text>}>

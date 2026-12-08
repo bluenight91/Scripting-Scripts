@@ -49,6 +49,7 @@ import {
   parsePrimaryAddresses,
 } from "../lib/metrics"
 import { cardBackground, connectErrorText, IS_GLASS, METRICS_HINT, roundedShape, TONES, UI, type Tone } from "../lib/ui"
+import { safeReloadWidgets } from "../lib/widgetData"
 import { MemoryDiagView } from "./MemoryDiagView"
 
 /** bytes/s → KB/s，一位小数 */
@@ -171,6 +172,7 @@ export function DashboardView() {
     setFeatures((f) => (f ? { ...f, [k]: v } : f))
     try {
       await setFeature(state.config, k, v)
+      safeReloadWidgets()
     } catch {
       try {
         const r = await getFeature(state.config, k)
