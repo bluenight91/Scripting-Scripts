@@ -483,6 +483,50 @@ export function openActivity(segment: ActivitySegment, mode?: ConnectionsMode) {
   tabJump?.("activity")
 }
 
+const VALID_TABS: ReadonlySet<TabId> = new Set(TAB_ORDER)
+const VALID_ROUTING_SEGMENTS: ReadonlySet<RoutingSegment> = new Set(["groups", "rules"])
+const VALID_ACTIVITY_SEGMENTS: ReadonlySet<ActivitySegment> = new Set([
+  "traffic",
+  "connections",
+  "dns",
+  "events",
+])
+
+/** 处理 Widget / URL Scheme 启动参数：按需切换实例并定位初始 Tab/分段 */
+export function applyLaunchParams(params?: Record<string, unknown> | null) {
+  if (!params || typeof params !== "object") return
+  const rawInstance =
+    typeof params.instanceId === "string"
+      ? params.instanceId.trim()
+      : typeof params.instance === "string"
+        ? params.instance.trim()
+        : ""
+  if (rawInstance && rawInstance !== state.activeId) {
+    const target =
+      findInstance(state.instances, rawInstance) ??
+      state.instances.find((i) => i.name === rawInstance)
+    if (target && target.id !== state.activeId) {
+      applyActive(state.instances, target.id)
+    }
+  }
+
+  const rawTab = typeof params.tab === "string" ? params.tab.trim() : ""
+  const rawSegment = typeof params.segment === "string" ? params.segment.trim() : ""
+  const next: Partial<StoreState> = {}
+
+  if (VALID_TABS.has(rawTab as TabId)) {
+    const tab = rawTab as TabId
+    next.visibleTab = tab
+    if (tab === "activity" && VALID_ACTIVITY_SEGMENTS.has(rawSegment as ActivitySegment)) {
+      next.activitySegment = rawSegment as ActivitySegment
+    } else if (tab === "routing" && VALID_ROUTING_SEGMENTS.has(rawSegment as RoutingSegment)) {
+      next.routingSegment = rawSegment as RoutingSegment
+    }
+  }
+
+  if (Object.keys(next).length > 0) patch(next)
+}
+
 // ---------- 实时速率 ----------
 
 function aggregateCurrentSpeeds(entries: Record<string, TrafficEntry>): {

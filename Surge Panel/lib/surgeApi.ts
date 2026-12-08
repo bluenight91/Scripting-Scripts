@@ -174,8 +174,8 @@ async function request<T>(
   }
 }
 
-function get<T>(c: SurgeConfig, path: string, notFoundMessage?: string): Promise<T> {
-  return request<T>(c, "GET", path, undefined, 30, notFoundMessage)
+function get<T>(c: SurgeConfig, path: string, notFoundMessage?: string, timeoutSec = 30): Promise<T> {
+  return request<T>(c, "GET", path, undefined, timeoutSec, notFoundMessage)
 }
 function post<T>(c: SurgeConfig, path: string, body?: unknown, timeoutSec?: number): Promise<T> {
   return request<T>(c, "POST", path, body, timeoutSec)
@@ -183,17 +183,22 @@ function post<T>(c: SurgeConfig, path: string, body?: unknown, timeoutSec?: numb
 
 // ---------- Metrics ----------
 
-/** iOS 5.22+ / Mac 6.9+；商店版与 Mac 6.8 返回 404。没有端点时返回 null，不视为连接失败。 */
-export async function fetchMetrics(c: SurgeConfig): Promise<MetricSample[] | null> {
+/** iOS 5.22+ / Mac 6.9+；商店版与 Mac 6.8 返回 404 或 400 unknown path。没有端点时返回 null，不视为连接失败。 */
+export async function fetchMetrics(c: SurgeConfig, timeoutSec = 15): Promise<MetricSample[] | null> {
   const res = await fetch(urlOf(c, "/v1/metrics"), {
     headers: { "X-Key": c.key },
-    timeout: 15,
+    timeout: timeoutSec,
     allowInsecureRequest: allowInsecure(c),
     debugLabel: "surge-panel metrics",
   }).catch((e) => {
     throw wrapFetchError(e)
   })
   if (res.status === 404 || res.status === 405 || res.status === 501) return null
+  if (res.status === 400) {
+    const errText = await res.text().catch(() => "")
+    if (isUnknownPathBody(errText)) return null
+    throw httpStatusError(400)
+  }
   if (!res.ok) throw httpStatusError(res.status)
   const text = (await res.text()).trim()
   if (!text || text.startsWith("{") || text.startsWith("[")) return null
@@ -368,11 +373,16 @@ export type PolicyBenchmarkResult = {
 export const getPolicyBenchmarks = (c: SurgeConfig) =>
   get<Record<string, PolicyBenchmarkResult>>(c, "/v1/policies/benchmark_results")
 
-export const getPolicyGroups = (c: SurgeConfig) =>
-  get<Record<string, PolicyOption[]>>(c, "/v1/policy_groups")
+export const getPolicyGroups = (c: SurgeConfig, timeoutSec?: number) =>
+  get<Record<string, PolicyOption[]>>(c, "/v1/policy_groups", undefined, timeoutSec)
 
-export const getPolicyGroupSelection = (c: SurgeConfig, groupName: string) =>
-  get<{ policy: string }>(c, `/v1/policy_groups/select?group_name=${encodeURIComponent(groupName)}`)
+export const getPolicyGroupSelection = (c: SurgeConfig, groupName: string, timeoutSec?: number) =>
+  get<{ policy: string }>(
+    c,
+    `/v1/policy_groups/select?group_name=${encodeURIComponent(groupName)}`,
+    undefined,
+    timeoutSec
+  )
 
 export const selectPolicyGroup = (c: SurgeConfig, groupName: string, policy: string) =>
   post<void>(c, "/v1/policy_groups/select", { group_name: groupName, policy })
@@ -396,8 +406,8 @@ export const testPolicies = (c: SurgeConfig, names: string[], url?: string) =>
 
 export type OutboundMode = "rule" | "proxy" | "direct"
 
-export const getOutboundMode = (c: SurgeConfig) =>
-  get<{ mode: OutboundMode }>(c, "/v1/outbound")
+export const getOutboundMode = (c: SurgeConfig, timeoutSec?: number) =>
+  get<{ mode: OutboundMode }>(c, "/v1/outbound", undefined, timeoutSec)
 
 export type ProbeResult = {
   mode?: OutboundMode
@@ -459,8 +469,8 @@ export async function probeOutbound(c: SurgeConfig): Promise<ProbeResult> {
 export const getEnvironment = (c: SurgeConfig) =>
   get<{ deviceName?: string }>(c, "/v1/environment")
 
-export const setOutboundMode = (c: SurgeConfig, mode: string) =>
-  post<void>(c, "/v1/outbound", { mode })
+export const setOutboundMode = (c: SurgeConfig, mode: string, timeoutSec?: number) =>
+  post<void>(c, "/v1/outbound", { mode }, timeoutSec)
 
 export const getOutboundGlobal = (c: SurgeConfig) =>
   get<{ policy: string }>(c, "/v1/outbound/global")
@@ -487,7 +497,8 @@ export type TrafficSnapshot = {
   startTime: number
 }
 
-export const getTraffic = (c: SurgeConfig) => get<TrafficSnapshot>(c, "/v1/traffic")
+export const getTraffic = (c: SurgeConfig, timeoutSec?: number) =>
+  get<TrafficSnapshot>(c, "/v1/traffic", undefined, timeoutSec)
 
 export const getTrafficSpeed = (c: SurgeConfig) => get<SpeedSnapshot>(c, "/v1/traffic/speed")
 
@@ -741,11 +752,11 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   scripting: "脚本",
 }
 
-export const getFeature = (c: SurgeConfig, f: FeatureKey) =>
-  get<{ enabled: boolean }>(c, `/v1/features/${f}`)
+export const getFeature = (c: SurgeConfig, f: FeatureKey, timeoutSec?: number) =>
+  get<{ enabled: boolean }>(c, `/v1/features/${f}`, undefined, timeoutSec)
 
-export const setFeature = (c: SurgeConfig, f: FeatureKey, enabled: boolean) =>
-  post<void>(c, `/v1/features/${f}`, { enabled })
+export const setFeature = (c: SurgeConfig, f: FeatureKey, enabled: boolean, timeoutSec?: number) =>
+  post<void>(c, `/v1/features/${f}`, { enabled }, timeoutSec)
 
 export type CaptureScope = "in-memory" | "on-disk"
 export type CaptureFilterType = "off" | "with-keywords" | "without-keywords" | "pattern"
@@ -909,7 +920,8 @@ export const setModule = (c: SurgeConfig, name: string, enabled: boolean) =>
 export const getDns = (c: SurgeConfig) =>
   get<{ local: DnsEntry[]; dnsCache: DnsEntry[] }>(c, "/v1/dns")
 
-export const flushDns = (c: SurgeConfig) => post<void>(c, "/v1/dns/flush")
+export const flushDns = (c: SurgeConfig, timeoutSec?: number) =>
+  post<void>(c, "/v1/dns/flush", undefined, timeoutSec)
 
 export const testDnsDelay = (c: SurgeConfig, domain: string) =>
   post<{ delay: number }>(c, "/v1/test/dns_delay", { domain })

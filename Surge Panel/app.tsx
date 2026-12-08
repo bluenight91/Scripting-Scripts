@@ -16,7 +16,7 @@ import {
   useObservable,
   VStack,
 } from "scripting"
-import { startPolling, stopPolling, registerTabJump, setVisibleTab, useStoreSelector, TAB_ORDER, type TabId } from "./lib/store"
+import { getState, startPolling, stopPolling, registerTabJump, setVisibleTab, useStoreSelector, TAB_ORDER, type TabId } from "./lib/store"
 import { instanceViewKey } from "./lib/apiModel"
 import { TONES } from "./lib/ui"
 import { useMarkdownReleaseNotesSheet } from "./components/ReleaseNotesSheet"
@@ -50,7 +50,7 @@ function tabContent(tab: TabId, instanceKey: string) {
 export function SurgePanelApp() {
   const dismiss = Navigation.useDismiss()
   // TabView 以序号驱动；业务侧只用 TabId，经 TAB_ORDER 换算
-  const selection = useObservable<number>(0)
+  const selection = useObservable<number>(Math.max(0, TAB_ORDER.indexOf(getState().visibleTab)))
   const instanceKey = useStoreSelector((s) => instanceViewKey(s.activeId, s.config))
   // 首页 Tab 环境（Scripting App 首页承载）：改用顶部分段选择器，避免与 App 底栏叠出双层标签栏
   const isHome = Script.env === "home_screen"
@@ -110,7 +110,7 @@ export function SurgePanelApp() {
             scrollEdgeEffectHidden="bottom"
           >
             {TAB_ORDER.map((id, i) => (
-              <Tab key={id} title={TABS[id].title} value={i}>
+              <Tab key={id} title={TABS[id].title} systemImage={TABS[id].icon} value={i}>
                 {tabContent(id, instanceKey)}
               </Tab>
             ))}
