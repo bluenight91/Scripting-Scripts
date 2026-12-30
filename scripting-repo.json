@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "scripts": [
+    {
+      "slug": "surge-panel",
+      "path": "Surge Panel",
+      "tags": ["surge", "network", "monitor", "widget"]
+    },
+    {
+      "slug": "cf-observability",
+      "path": "cf-observability",
+      "tags": ["cloudflare", "workers", "monitor", "widget"]
+    }
+  ]
+}
